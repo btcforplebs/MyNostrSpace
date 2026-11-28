@@ -16,7 +16,8 @@ interface NostrContextType {
   updateRelays: (relays: string[]) => void;
 }
 
-import { filterRelays, ALL_INITIAL_RELAYS } from '../utils/relay';
+import { filterRelays, ALL_INITIAL_RELAYS, APP_RELAYS } from '../utils/relay';
+import { attachRelayPlumbing } from '../lib/relays/ndkPlumbing';
 import { clearAllMessages } from '../services/messageCache';
 
 const NostrContext = createContext<NostrContextType | undefined>(undefined);
@@ -42,8 +43,10 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
     const n = new NDK({
       explicitRelayUrls: relays,
       cacheAdapter: cacheAdapter as import('@nostr-dev-kit/ndk').NDKCacheAdapter,
-      outboxRelayUrls: ['wss://purplepag.es'],
+      outboxRelayUrls: APP_RELAYS.OUTBOX,
     });
+    // Connect gate (dead hosts, cool-downs, damus budget), hidden-tab parking, resume, AUTH once per connection.
+    attachRelayPlumbing(n);
     return n;
   });
 
@@ -197,7 +200,7 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
       console.error('NIP-46 Login failed:', error);
       alert(
         'Failed to connect to remote signer: ' +
-        (error instanceof Error ? error.message : String(error))
+          (error instanceof Error ? error.message : String(error))
       );
       throw error;
     }
@@ -264,7 +267,18 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
 
   return (
     <NostrContext.Provider
-      value={{ ndk, user, isLoading, isConnecting, isFirstLoad, login, loginWithNip46, logout, relays, updateRelays }}
+      value={{
+        ndk,
+        user,
+        isLoading,
+        isConnecting,
+        isFirstLoad,
+        login,
+        loginWithNip46,
+        logout,
+        relays,
+        updateRelays,
+      }}
     >
       {children}
     </NostrContext.Provider>

@@ -1,5 +1,6 @@
 import NDK from '@nostr-dev-kit/ndk';
 import { NDKEvent, NDKUser, type NDKSigner, type NostrEvent } from '@nostr-dev-kit/ndk';
+import { signerRelays } from './relays/ndkPlumbing';
 import { getPublicKey, generateSecretKey, finalizeEvent } from 'nostr-tools/pure';
 import {
   encrypt as nip44Encrypt,
@@ -95,6 +96,8 @@ export class NIP46Client {
     console.log('🔐 Has secret:', !!this.secret);
 
     // Add bunker relays to NDK
+    // The signer answers only on these: never parked, gated or budgeted.
+    this.bunkerRelays.forEach((relay) => signerRelays.add(relay.replace(/\/+$/, '')));
     this.bunkerRelays.forEach((relay) => this.ndk.addExplicitRelay(relay));
 
     // Subscribe to responses (kind 24133, p-tag = client pubkey)

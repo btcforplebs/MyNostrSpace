@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react';
 import { NDKEvent, NDKRelaySet } from '@nostr-dev-kit/ndk';
 import NDK from '@nostr-dev-kit/ndk';
-import { filterRelays } from '../utils/relay';
+import { filterRelays, APP_RELAYS } from '../utils/relay';
 
 interface Stats {
     followers: number | null;
@@ -36,12 +36,7 @@ export function useProfileStats(
                 : [];
 
             // 2. Combine with forceful relays for better stats (Antiprimal is key for history/counts)
-            const allRelays = [
-                ...userRelays,
-                'wss://antiprimal.net',
-                'wss://relay.damus.io',
-                'wss://nos.lol',
-            ];
+            const allRelays = [...userRelays, ...APP_RELAYS.STATS];
 
             const targetRelays = NDKRelaySet.fromRelayUrls(allRelays, ndk);
 
@@ -70,7 +65,7 @@ export function useProfileStats(
 
             // Follower count: use ONLY Antiprimal to avoid downloading massive Kind 3 events
             // from multiple relays. Each Kind 3 event is 50-100KB+ (contains ALL of someone's follows).
-            const antiprimalOnly = NDKRelaySet.fromRelayUrls(['wss://antiprimal.net'], ndk);
+            const antiprimalOnly = NDKRelaySet.fromRelayUrls(APP_RELAYS.FOLLOWER_COUNT, ndk);
             const followersSub = ndk.subscribe(
                 { kinds: [3], '#p': [user.pubkey] },
                 { closeOnEose: true, relaySet: antiprimalOnly }

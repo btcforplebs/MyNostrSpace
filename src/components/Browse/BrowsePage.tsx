@@ -5,6 +5,7 @@ import { NDKEvent, type NDKFilter } from '@nostr-dev-kit/ndk';
 import { Navbar } from '../Shared/Navbar';
 import { isBlockedUser, hasBlockedKeyword } from '../../utils/blockedUsers';
 import '../Landing/LandingPage.css'; // Reuse Landing Page CSS directly
+import { fetchEventsSettled } from '../../lib/relays/fetchSettled';
 import './BrowsePage.css'; // Additional overrides if needed
 
 interface BrowseProfile {
@@ -127,7 +128,7 @@ export const BrowsePage = () => {
       setLoading(true);
       try {
         // 1. Fetch Profiles (Kind 0)
-        const profileEvents = await ndk.fetchEvents({ kinds: [0], limit: 50 });
+        const profileEvents = await fetchEventsSettled(ndk, { kinds: [0], limit: 50 });
         const uniquePubkeys = new Set();
         const processedProfiles: BrowseProfile[] = [];
         const sortedProfiles = Array.from(profileEvents).sort(
@@ -160,7 +161,7 @@ export const BrowsePage = () => {
 
         // 2. Fetch "Popular" Notes (Kind 1, filtered for top-level)
         const noteFilter: NDKFilter = { kinds: [1], limit: 100 };
-        const noteEvents = await ndk.fetchEvents(noteFilter);
+        const noteEvents = await fetchEventsSettled(ndk, noteFilter);
 
         const notesArray = Array.from(noteEvents)
           .filter(

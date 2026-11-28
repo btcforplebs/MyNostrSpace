@@ -1,0 +1,48 @@
+{
+  "_comment": "The one relay config for the app and server.js. Add a relay here, never as a wss:// literal in a component. deadHosts: stopped answering (Nostr Vault's list; nos.lol and nostr.mom timed out, offchain.pub refused, measured 2026-11-28). budgets: per-host request caps (damus bans heavy addresses, Nostr Vault relay-budget.js).",
+  "default": [
+    "wss://relay.damus.io",
+    "wss://relay.primal.net",
+    "wss://relay.snort.social",
+    "wss://purplepag.es",
+    "wss://relay.btcforplebs.com",
+    "wss://antiprimal.net"
+  ],
+  "media": ["wss://relay.satellite.earth", "wss://nostr.wine", "wss://nostr-pub.wellorder.net"],
+  "discovery": ["wss://relay.damus.io", "wss://relay.primal.net"],
+  "marketplace": [
+    "wss://relay.damus.io",
+    "wss://relay.snort.social",
+    "wss://relay.nostr.net",
+    "wss://nostr.wine"
+  ],
+  "search": ["wss://antiprimal.net"],
+  "streaming": ["wss://relay.zap.stream", "wss://relay.damus.io", "wss://relay.primal.net"],
+  "liveHint": "wss://relay.zap.stream",
+  "outbox": ["wss://purplepag.es", "wss://index.hzrd149.com"],
+  "stats": ["wss://antiprimal.net", "wss://relay.damus.io", "wss://relay.primal.net"],
+  "followerCount": ["wss://antiprimal.net"],
+  "film": ["wss://relay.damus.io", "wss://relay.primal.net"],
+  "videoRooms": ["wss://relay.damus.io", "wss://relay.primal.net", "wss://relay.snort.social"],
+  "antiprimal": "wss://antiprimal.net",
+  "primalCache": "wss://cache.primal.net/v1",
+  "serverPreview": [
+    "wss://relay.damus.io",
+    "wss://relay.primal.net",
+    "wss://relay.snort.social",
+    "wss://purplepag.es"
+  ],
+  "deadHosts": ["nos.lol", "nostr.mom", "offchain.pub"],
+  "blockedHostParts": [
+    ".onion",
+    "nostr.mutinywallet.com",
+    "wot.utxo.one",
+    "ditto.pub",
+    "relay.nostr.band",
+    "peimal.net",
+    "zap.stream",
+    "127.0.0.1",
+    "localhost"
+  ],
+  "budgets": { "relay.damus.io": { "perMinute": 30, "perDay": 1000 } }
+}

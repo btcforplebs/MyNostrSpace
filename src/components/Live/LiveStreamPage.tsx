@@ -199,7 +199,7 @@ export const LiveStreamPage = () => {
       event.kind = 1311;
       event.content = chatInput;
       event.tags = [
-        ['a', `30311:${streamAuthor}:${streamDTag}`, 'wss://relay.zap.stream'],
+        ['a', `30311:${streamAuthor}:${streamDTag}`, APP_RELAYS.LIVE_HINT],
         ['client', 'MyNostrSpace'],
       ];
 
@@ -282,8 +282,8 @@ export const LiveStreamPage = () => {
 
       const streamDTag = streamEvent.getMatchingTags('d')[0]?.[1] || dTag;
       const zapRelays = [...ndk.pool.relays.keys()];
-      if (!zapRelays.includes('wss://relay.zap.stream')) {
-        zapRelays.push('wss://relay.zap.stream');
+      if (!zapRelays.includes(APP_RELAYS.LIVE_HINT)) {
+        zapRelays.push(APP_RELAYS.LIVE_HINT);
       }
 
       zapRequest.tags = [
@@ -292,7 +292,7 @@ export const LiveStreamPage = () => {
         ['lnurl', lud16],
         ['p', hostPubkey],
         ['e', streamEvent.id],
-        ['a', `30311:${streamEvent.pubkey}:${streamDTag}`, 'wss://relay.zap.stream'],
+        ['a', `30311:${streamEvent.pubkey}:${streamDTag}`, APP_RELAYS.LIVE_HINT],
         ['client', 'MyNostrSpace'],
       ];
 

@@ -5,6 +5,7 @@ import { NDKEvent, NDKUser, NDKSubscriptionCacheUsage, NDKRelaySet, type NDKFilt
 import { APP_RELAYS } from '../../utils/relay';
 import { Avatar } from './Avatar';
 import './MentionInput.css';
+import { fetchEventsSettled } from '../../lib/relays/fetchSettled';
 
 interface MentionInputProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
     value: string;
@@ -78,7 +79,7 @@ export const MentionInput: React.FC<MentionInputProps> = ({
                 const searchRelaySet = NDKRelaySet.fromRelayUrls(APP_RELAYS.SEARCH, ndk);
                 const filter: NDKFilter = { kinds: [0], search: suggestionQuery, limit: 5 };
 
-                const events = await ndk.fetchEvents(filter, {
+                const events = await fetchEventsSettled(ndk, filter, {
                     relaySet: searchRelaySet,
                     cacheUsage: NDKSubscriptionCacheUsage.PARALLEL
                 });

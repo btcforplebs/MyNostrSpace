@@ -5,12 +5,13 @@ import NDK, { NDKSubscriptionCacheUsage } from '@nostr-dev-kit/ndk';
 import ReactPlayer from 'react-player';
 import { Navbar } from '../Shared/Navbar';
 import './FilmPage.css';
+import { APP_RELAYS } from '../../utils/relay';
 
 // Castr Movie Curator NPUB
 const MOVIE_PUBKEY = '5cd5f8052c6791e4879f0e4db913465d711d5f5fe0c0ab99049c6064c5a395a2';
 
 // Critical relays for movie content
-const FILM_RELAYS = ['wss://nostr.mom', 'wss://nos.lol', 'wss://relay.damus.io'];
+const FILM_RELAYS = APP_RELAYS.FILM;
 
 interface Movie {
   id: string;

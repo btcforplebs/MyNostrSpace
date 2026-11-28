@@ -27,14 +27,11 @@ try {
     console.error('CRITICAL: dist/index.html not found. Please build the project.');
 }
 
-// Robust relay pool
-const RELAYS = [
-    'wss://relay.damus.io',
-    'wss://relay.primal.net',
-    'wss://nos.lol',
-    'wss://relay.snort.social',
-    'wss://purplepag.es'
-];
+// Link-preview relay pool, from the app's one relay config (src/config/relays.json).
+const RELAY_CONFIG = JSON.parse(
+    fs.readFileSync(path.join(__dirname, 'src', 'config', 'relays.json'), 'utf8')
+);
+const RELAYS = RELAY_CONFIG.serverPreview;
 
 const pool = new SimplePool();
 const botRegex = /bot|google|baidu|bing|msn|duckduckbot|teoma|slurp|yandex|twitterbot|facebookexternalhit|roblox|discordapp/i;

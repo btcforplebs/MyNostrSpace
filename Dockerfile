@@ -20,6 +20,7 @@ WORKDIR /app
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/package*.json ./
 COPY --from=build /app/server.js ./
+COPY --from=build /app/src/config/relays.json ./src/config/relays.json
 
 # Install only production dependencies
 RUN npm install --omit=dev --legacy-peer-deps

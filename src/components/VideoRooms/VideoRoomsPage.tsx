@@ -6,6 +6,7 @@ import { Navbar } from '../Shared/Navbar';
 import { SEO } from '../Shared/SEO';
 import { useCustomLayout } from '../../hooks/useCustomLayout';
 import './VideoRoomsPage.css';
+import { APP_RELAYS } from '../../utils/relay';
 
 interface VideoRoom {
   id: string;
@@ -241,11 +242,7 @@ export const VideoRoomsPage = () => {
       event.kind = 30311;
       event.tags = tags;
 
-      const relays = [
-        'wss://relay.damus.io',
-        'wss://relay.primal.net',
-        ...ndk.pool.connectedRelays().map((r) => r.url),
-      ];
+      const relays = [...APP_RELAYS.VIDEO_ROOMS, ...ndk.pool.connectedRelays().map((r) => r.url)];
       await event.publish(NDKRelaySet.fromRelayUrls(relays, ndk));
 
       console.log('Video room event published:', roomId);

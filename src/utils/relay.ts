@@ -1,56 +1,54 @@
+// The app's relays, all from one config (src/config/relays.json, shared with server.js). Components take their
+// relay sets from here; a wss:// literal anywhere else in src is a bug (test/relayConfig.test.ts checks).
+import config from '../config/relays.json' with { type: 'json' };
+
+export const RELAY_CONFIG = config;
+
 export const isOnion = (url: string): boolean => {
   return url.toLowerCase().includes('.onion');
 };
 
-export const filterRelays = (relays: string[]): string[] => {
-  const BLACKLIST = [
-    '.onion',
-    'nostr.mutinywallet.com',
-    'wot.utxo.one',
-    'ditto.pub',
-    'relay.nostr.band',
-    'peimal.net',
-    'zap.stream',
-    '127.0.0.1',
-    'localhost',
-  ];
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+};
 
+/** Hosts that stopped answering: never connected to (the relay gate refuses them too). */
+export const DEAD_RELAY_HOSTS = new Set(config.deadHosts.map((h) => h.toLowerCase()));
+export const isDeadRelay = (url: string) => DEAD_RELAY_HOSTS.has(hostOf(url));
+
+/** Drops blocked, dead and (on an https page) plain ws:// relays from a list the app will connect to. */
+export const filterRelays = (relays: string[]): string[] => {
   const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
 
   return relays.filter((r) => {
     const lower = r.toLowerCase();
     const isInsecureWs = isHttps && lower.startsWith('ws://');
-    const isBlacklisted = BLACKLIST.some((b) => lower.includes(b));
-    return !isInsecureWs && !isBlacklisted;
+    const isBlacklisted = config.blockedHostParts.some((b) => lower.includes(b));
+    return !isInsecureWs && !isBlacklisted && !isDeadRelay(r);
   });
 };
 
 export const APP_RELAYS = {
-  DEFAULT: [
-    'wss://relay.damus.io',
-    'wss://relay.primal.net',
-    'wss://nos.lol',
-    'wss://relay.snort.social',
-    'wss://purplepag.es',
-    'wss://relay.btcforplebs.com',
-    'wss://antiprimal.net',
-  ],
-  MEDIA: ['wss://relay.satellite.earth', 'wss://nostr.wine', 'wss://nostr-pub.wellorder.net'],
-  DISCOVERY: ['wss://nos.lol', 'wss://relay.damus.io', 'wss://relay.primal.net'],
-  MARKETPLACE: [
-    'wss://relay.damus.io',
-    'wss://nos.lol',
-    'wss://relay.snort.social',
-    'wss://relay.nostr.net',
-    'wss://nostr.wine',
-  ],
-  SEARCH: ['wss://antiprimal.net'],
-  STREAMING: [
-    'wss://relay.zap.stream',
-    'wss://nos.lol',
-    'wss://relay.damus.io',
-    'wss://relay.primal.net',
-  ],
+  DEFAULT: config.default,
+  MEDIA: config.media,
+  DISCOVERY: config.discovery,
+  MARKETPLACE: config.marketplace,
+  SEARCH: config.search,
+  STREAMING: config.streaming,
+  /** Index relays for kind 0/3/10002 lookups (NDK's outbox model). */
+  OUTBOX: config.outbox,
+  /** Reactions/zaps/reposts counts. */
+  STATS: config.stats,
+  /** Follower count (kind 3 #p): one relay, so 50-100 KB kind 3s aren't downloaded from many. */
+  FOLLOWER_COUNT: config.followerCount,
+  FILM: config.film,
+  VIDEO_ROOMS: config.videoRooms,
+  /** The relay hint zap.stream live events carry. */
+  LIVE_HINT: config.liveHint,
 };
 
 // Unified list for global NDK initialization

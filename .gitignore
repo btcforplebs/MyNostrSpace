@@ -7,7 +7,7 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-scripts
+scripts/*
 node_modules
 dist
 dist-ssr
@@ -30,3 +30,6 @@ debug_*.ts
 
 # Claude Code local agent state (incl. git worktrees)
 .claude/
+
+# The CI test gate is part of the repo (scripts/ is otherwise for local tools)
+!scripts/test-ci.mjs

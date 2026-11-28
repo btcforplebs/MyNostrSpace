@@ -101,6 +101,8 @@ test('readRefusal: "no list" needs every own relay', () => {
 
 test('readRefusal: a copy dated ahead means a list exists', () => {
   assert.equal(readRefusal(3, read({ ahead: true }))?.code, 'ahead');
+  // with a found copy too: relays would keep the future one over the new write (Tron, PR 5 review)
+  assert.equal(readRefusal(3, withBase(ev(), { ahead: true }))?.code, 'ahead');
 });
 
 test('readRefusal: refuses when a newer copy than the loaded one turned up', () => {

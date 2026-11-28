@@ -52,7 +52,7 @@ test('own relays come from the kind 10002; only their EOSE counts', async () => 
   assert.equal(read.asked, 3);
   assert.equal(read.answered, 2);
   assert.equal(read.reached, 3);
-  assert.equal(read.heard, 3);
+  assert.equal(read.heard, 4); // own a+b, the app relay, purplepag.es
   assert.equal(read.indexAnswered, true);
   assert.equal(read.base?.id, list.id);
   assert.deepEqual(writeRelays, ['wss://a', 'wss://b']);
@@ -133,4 +133,33 @@ test('end to end: a follow-wipe from a relay serving one truncated copy is refus
     listRefusal({ kind: 3, read, tags: [...truncated.tags, ['p', pk(999)]] })?.code,
     'shrink'
   );
+});
+
+test("a list held only on the app's relays is the base, but they never count as own answers", async () => {
+  const list = sign(3, people(40), AT - 200);
+  const ask = net({
+    'wss://lookup': { events: [relayList, list] },
+    'wss://a': {},
+    'wss://b': {},
+    'wss://c': {},
+  });
+  const { read } = await readOwnList(ME, 3, { ask, lookup, at: AT });
+  assert.equal(read.base?.id, list.id);
+  assert.equal(read.answered, 3);
+  assert.equal(read.asked, 3);
+  // a one-entry write on top of it keeps the 40: the edit starts from the found copy, not from nothing
+  assert.equal(listRefusal({ kind: 3, read, tags: people(1) })?.code, 'shrink');
+});
+
+test('app relays alone never make a list known', async () => {
+  const list = sign(3, people(5), AT - 200);
+  const ask = net({
+    'wss://lookup': { events: [relayList, list] },
+    'wss://a': { mode: 'down' },
+    'wss://b': { mode: 'down' },
+    'wss://c': { mode: 'down' },
+  });
+  const { read } = await readOwnList(ME, 3, { ask, lookup, at: AT });
+  assert.equal(read.answered, 0);
+  assert.notEqual(listRefusal({ kind: 3, read, tags: [...list.tags, ['p', pk(77)]] }), null);
 });

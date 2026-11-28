@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { NDKEvent, NDKRelaySet, profileFromEvent, type NostrEvent } from '@nostr-dev-kit/ndk';
 import { INDEX_RELAY, nextCreatedAt, readRefusal } from '../utils/listSafety';
 import { readOwnList } from '../utils/listRead';
-import { changedFields, serializeProfile } from '../utils/profileContent';
+import { changedFields, profileSaveRefusal, serializeProfile } from '../utils/profileContent';
 import { useNostr } from '../context/NostrContext';
 import {
   subscribeToProfile,
@@ -13,19 +13,6 @@ import {
 
 // Re-export for backward compatibility
 export type { ExtendedProfile } from './profileCache';
-
-/**
- * The kind 0 the form was loaded from, as readRefusal's `previous`: its id from NDK's `profileEvent`. undefined
- * (not tracked) when the loaded profile doesn't say which event it came from.
- */
-function loadedEventRef(loaded: ExtendedProfile): { id: string } | undefined {
-  try {
-    const id = JSON.parse(String(loaded.profileEvent ?? ''))?.id;
-    return typeof id === 'string' ? { id } : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 export const useProfile = (pubkey?: string) => {
   const { ndk } = useNostr();
@@ -87,14 +74,7 @@ export const useProfile = (pubkey?: string) => {
         const { read, writeRelays } = await readOwnList(pubkey, 0, {
           lookup: [...ndk.explicitRelayUrls],
         });
-        const refusal =
-          readRefusal(0, read, loaded ? loadedEventRef(loaded) : undefined) ??
-          (!loaded && read.base
-            ? {
-                code: 'notLoaded' as const,
-                text: 'Your profile had not loaded when you saved, so saving would have replaced it. Nothing was changed. Reload the page and try again.',
-              }
-            : null);
+        const refusal = readRefusal(0, read) ?? profileSaveRefusal(read.base, loaded);
         if (refusal) {
           if (read.base) {
             const fresh = profileFromEvent(

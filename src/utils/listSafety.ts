@@ -215,7 +215,8 @@ export function readRefusal(
       `${read.answered} of your ${read.asked} relays answered and none had your ${name}. A first one needs every relay to answer, so nothing was changed. Try again shortly.`
     );
   }
-  if (!read.base && read.ahead)
+  // Even with a found copy: relays keep the future-dated one over ours, so the write would look done but lose.
+  if (read.ahead)
     return no(
       'ahead',
       `Your ${name} has a copy dated in the future, so nothing was changed. Check your device clock and try again.`

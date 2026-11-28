@@ -129,7 +129,9 @@ export async function readOwnList(
     writeRelays = writeRelaysOf(relayList);
   }
   const filter = { kinds: [kind], authors: [pubkey] };
-  const urls = uniq([...own, INDEX_RELAY]);
+  // The app's relays are asked too, as extra sources for the base only (they never count as own answers): a list
+  // published through the app's default pool may live only there, and "no list" must not be decided without them.
+  const urls = uniq([...own, ...opts.lookup.map(normalizeRelay), INDEX_RELAY]);
   const replies = await Promise.all(
     urls.map((u) => ask(u, filter).catch(() => ({ events: [], answered: false, connected: false })))
   );

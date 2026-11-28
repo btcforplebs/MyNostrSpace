@@ -1,7 +1,12 @@
 // Profile save (utils/profileContent.ts): a spec kind 0 built from the raw copy plus the form's changes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changedFields, serializeProfile } from '../src/utils/profileContent.ts';
+import { NDKEvent, profileFromEvent } from '@nostr-dev-kit/ndk';
+import {
+  changedFields,
+  profileSaveRefusal,
+  serializeProfile,
+} from '../src/utils/profileContent.ts';
 
 const raw = JSON.stringify({
   name: 'alice',
@@ -65,4 +70,34 @@ test('clearing a field writes an empty string rather than dropping it', () => {
 test('no raw copy (a first profile) or a broken one starts from an empty object', () => {
   assert.deepEqual(JSON.parse(serializeProfile(undefined, { name: 'new' })), { name: 'new' });
   assert.deepEqual(JSON.parse(serializeProfile('not json', { name: 'new' })), { name: 'new' });
+});
+
+// Old MyNostrSpace saves wrote NDK's parsed profile as content, nesting an older event in `profileEvent`.
+const oldShape = (realId: string, created_at: number) => {
+  const nested = JSON.stringify({ id: 'a'.repeat(64), created_at: created_at - 1000, kind: 0 });
+  const content = JSON.stringify({
+    name: 'carol',
+    displayName: 'Carol',
+    profileEvent: nested,
+    created_at: created_at - 1000,
+  });
+  return { id: realId, pubkey: 'c'.repeat(64), kind: 0, created_at, tags: [], content, sig: '' };
+};
+
+test("NDK's parsed profile of an old-shape save: created_at is the real event's (the check uses it, not the id)", () => {
+  const raw = oldShape('b'.repeat(64), 1_800_000_000);
+  const loaded = profileFromEvent(new NDKEvent(undefined, raw));
+  assert.equal(loaded.created_at, raw.created_at);
+  // the same copy on the relays: saving is allowed (Tron, PR 5 review: the id check locked these users out)
+  assert.equal(profileSaveRefusal(raw, loaded), null);
+});
+
+test('profileSaveRefusal: newer copy, unloaded form, missing copy', () => {
+  const loaded = { created_at: 100 };
+  assert.equal(profileSaveRefusal({ created_at: 101 }, loaded)?.code, 'changed');
+  assert.equal(profileSaveRefusal({ created_at: 100 }, loaded), null);
+  assert.equal(profileSaveRefusal({ created_at: 100 }, null)?.code, 'notLoaded');
+  assert.equal(profileSaveRefusal(undefined, null), null); // a first profile
+  assert.equal(profileSaveRefusal(undefined, loaded)?.code, 'relays');
+  assert.equal(profileSaveRefusal({ created_at: 100 }, {})?.code, 'changed'); // unknown age is never trusted
 });

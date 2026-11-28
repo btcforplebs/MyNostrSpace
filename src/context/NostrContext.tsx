@@ -1,4 +1,12 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import NDK, { NDKUser, NDKNip07Signer } from '@nostr-dev-kit/ndk';
 import NDKCacheAdapterDexie from '@nostr-dev-kit/ndk-cache-dexie';
 import { NIP46Client } from '../lib/nip46-client';
@@ -55,23 +63,26 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
   const [isConnecting, setIsConnecting] = useState(true);
   const [isFirstLoad, setIsFirstLoad] = useState(true);
 
-  const updateRelays = (newRelays: string[]) => {
-    const deduplicated = filterRelays(Array.from(new Set(newRelays.map((r) => r.trim()))));
-    setRelays(deduplicated);
-    localStorage.setItem('mynostrspace_relays', JSON.stringify(deduplicated));
+  const updateRelays = useCallback(
+    (newRelays: string[]) => {
+      const deduplicated = filterRelays(Array.from(new Set(newRelays.map((r) => r.trim()))));
+      setRelays(deduplicated);
+      localStorage.setItem('mynostrspace_relays', JSON.stringify(deduplicated));
 
-    // Add any new ones immediately
-    deduplicated.forEach((url) => {
-      try {
-        ndk.addExplicitRelay(url);
-      } catch (e) {
-        console.warn('Error adding relay', e);
-      }
-    });
+      // Add any new ones immediately
+      deduplicated.forEach((url) => {
+        try {
+          ndk.addExplicitRelay(url);
+        } catch (e) {
+          console.warn('Error adding relay', e);
+        }
+      });
 
-    // Note: Removing relays from a live NDK instance is complex.
-    // We'll rely on the localStorage update taking full effect on the next reload.
-  };
+      // Note: Removing relays from a live NDK instance is complex.
+      // We'll rely on the localStorage update taking full effect on the next reload.
+    },
+    [ndk]
+  );
 
   useEffect(() => {
     const connect = async () => {
@@ -108,7 +119,7 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // ndk is stable from useState
 
-  const login = async () => {
+  const login = useCallback(async () => {
     if (!window.nostr) {
       alert('Nostr extension not found! Please install Alby, nos2x, or similar.');
       return;
@@ -141,72 +152,75 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
     } catch (error) {
       console.error('Login failed:', error);
     }
-  };
+  }, [ndk]);
 
-  const loginWithNip46 = async (connectionString: string) => {
-    try {
-      console.log('=== Starting NIP-46 login ===');
-      console.log('Connection string:', connectionString);
-
-      // Clear previous state
-      localStorage.removeItem('mynostrspace_pubkey');
-      // Do NOT clear the bunker string yet, in case we fail transiently and want to retry on reload
-      // localStorage.removeItem('mynostrspace_semiconnected_bunker');
-      localStorage.removeItem('mynostrspace_local_key');
-      setUser(null);
-      ndk.signer = undefined;
-
-      // Ensure NDK is connected
-      console.log('Connecting to NDK relays...');
-      await ndk.connect(2000).catch((e) => console.warn('NDK connect:', e));
-
-      // Create NIP46 client and connect
-      console.log('Creating NIP46Client...');
-      const nip46Client = new NIP46Client(ndk);
-      nip46Client.onAuthUrl = (url) => {
-        console.log('🔗 NIP-46 Auth URL received:', url);
-        window.open(url, 'signet-auth', 'width=450,height=700');
-      };
-      await nip46Client.connect(connectionString);
-      console.log('✅ NIP-46 connection established!');
-
-      // Wrap as NDKSigner and set user
-      ndk.signer = nip46Client.asSigner();
-      const user = await ndk.signer.user();
-
+  const loginWithNip46 = useCallback(
+    async (connectionString: string) => {
       try {
-        await user.fetchProfile();
-      } catch (err) {
-        console.warn('Failed to fetch profile during login, proceeding anyway:', err);
+        console.log('=== Starting NIP-46 login ===');
+        console.log('Connection string:', connectionString);
+
+        // Clear previous state
+        localStorage.removeItem('mynostrspace_pubkey');
+        // Do NOT clear the bunker string yet, in case we fail transiently and want to retry on reload
+        // localStorage.removeItem('mynostrspace_semiconnected_bunker');
+        localStorage.removeItem('mynostrspace_local_key');
+        setUser(null);
+        ndk.signer = undefined;
+
+        // Ensure NDK is connected
+        console.log('Connecting to NDK relays...');
+        await ndk.connect(2000).catch((e) => console.warn('NDK connect:', e));
+
+        // Create NIP46 client and connect
+        console.log('Creating NIP46Client...');
+        const nip46Client = new NIP46Client(ndk);
+        nip46Client.onAuthUrl = (url) => {
+          console.log('🔗 NIP-46 Auth URL received:', url);
+          window.open(url, 'signet-auth', 'width=450,height=700');
+        };
+        await nip46Client.connect(connectionString);
+        console.log('✅ NIP-46 connection established!');
+
+        // Wrap as NDKSigner and set user
+        ndk.signer = nip46Client.asSigner();
+        const user = await ndk.signer.user();
+
+        try {
+          await user.fetchProfile();
+        } catch (err) {
+          console.warn('Failed to fetch profile during login, proceeding anyway:', err);
+        }
+
+        setUser(user);
+        setUser(user);
+        localStorage.setItem('mynostrspace_pubkey', user.pubkey);
+
+        // Save bunker URI *without* secret for future auto-logins
+        // The secret is likely one-time use; future logins rely on the established Client Key trust
+        try {
+          const urlObj = new URL(connectionString);
+          urlObj.searchParams.delete('secret');
+          localStorage.setItem('mynostrspace_semiconnected_bunker', urlObj.toString());
+        } catch (e) {
+          console.warn('Failed to parse/clean bunker string, saving raw:', e);
+          localStorage.setItem('mynostrspace_semiconnected_bunker', connectionString);
+        }
+
+        console.log('NIP-46 login complete for:', user.pubkey);
+      } catch (error) {
+        console.error('NIP-46 Login failed:', error);
+        alert(
+          'Failed to connect to remote signer: ' +
+            (error instanceof Error ? error.message : String(error))
+        );
+        throw error;
       }
+    },
+    [ndk]
+  );
 
-      setUser(user);
-      setUser(user);
-      localStorage.setItem('mynostrspace_pubkey', user.pubkey);
-
-      // Save bunker URI *without* secret for future auto-logins
-      // The secret is likely one-time use; future logins rely on the established Client Key trust
-      try {
-        const urlObj = new URL(connectionString);
-        urlObj.searchParams.delete('secret');
-        localStorage.setItem('mynostrspace_semiconnected_bunker', urlObj.toString());
-      } catch (e) {
-        console.warn('Failed to parse/clean bunker string, saving raw:', e);
-        localStorage.setItem('mynostrspace_semiconnected_bunker', connectionString);
-      }
-
-      console.log('NIP-46 login complete for:', user.pubkey);
-    } catch (error) {
-      console.error('NIP-46 Login failed:', error);
-      alert(
-        'Failed to connect to remote signer: ' +
-          (error instanceof Error ? error.message : String(error))
-      );
-      throw error;
-    }
-  };
-
-  const logout = () => {
+  const logout = useCallback(() => {
     ndk.signer = undefined;
     setUser(null);
     localStorage.removeItem('mynostrspace_pubkey');
@@ -217,7 +231,7 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
     localStorage.removeItem('mynostrspace_nip46_client_key');
     // Purge decrypted DM plaintext so the next account on this browser can't read it.
     clearAllMessages().catch((err) => console.error('Failed to clear message cache:', err));
-  };
+  }, [ndk]);
 
   // Auto-login if previously logged in
   useEffect(() => {
@@ -265,24 +279,35 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return (
-    <NostrContext.Provider
-      value={{
-        ndk,
-        user,
-        isLoading,
-        isConnecting,
-        isFirstLoad,
-        login,
-        loginWithNip46,
-        logout,
-        relays,
-        updateRelays,
-      }}
-    >
-      {children}
-    </NostrContext.Provider>
+  // Memoized: a new object on every render re-rendered every consumer of the context (the whole app).
+  const value = useMemo(
+    () => ({
+      ndk,
+      user,
+      isLoading,
+      isConnecting,
+      isFirstLoad,
+      login,
+      loginWithNip46,
+      logout,
+      relays,
+      updateRelays,
+    }),
+    [
+      ndk,
+      user,
+      isLoading,
+      isConnecting,
+      isFirstLoad,
+      login,
+      loginWithNip46,
+      logout,
+      relays,
+      updateRelays,
+    ]
   );
+
+  return <NostrContext.Provider value={value}>{children}</NostrContext.Provider>;
 };
 
 // eslint-disable-next-line react-refresh/only-export-components

@@ -28,6 +28,9 @@ import './ProfilePage.css';
 import { isBlockedUser } from '../../utils/blockedUsers';
 import { AwardBadgeModal } from '../Badges/AwardBadgeModal';
 import { useProfileStats } from '../../hooks/useProfileStats';
+import { splitByFilter } from '../../lib/requests/queryMany';
+import type { Filter } from 'nostr-tools/filter';
+import type { NDKFilter } from '@nostr-dev-kit/ndk';
 import { fetchEventsSettled } from '../../lib/relays/fetchSettled';
 
 const ProfilePage = () => {
@@ -69,61 +72,39 @@ const ProfilePage = () => {
     if (!ndk || !hexPubkey) return;
 
     const checkAll = async () => {
-      // These are lightweight checks
-      const photosCheck = await fetchEventsSettled(ndk, {
-        kinds: [1],
-        authors: [hexPubkey],
-        limit: 20,
-      });
-      const hasP = Array.from(photosCheck).some(
-        (e) => e.content.match(/https?:\/\/[^\s]+\.(jpg|jpeg|png|webp|gif)/i)
+      // These are lightweight checks, asked as ONE REQ per relay (six filters) instead of six in a row.
+      const filters: NDKFilter[] = [
+        { kinds: [1], authors: [hexPubkey], limit: 20 },
+        { kinds: [1, 1063], authors: [hexPubkey], limit: 20 },
+        { kinds: [30023 as number], authors: [hexPubkey], '#t': ['recipe', 'zapcooking', 'nostrcooking'], limit: 1 },
+        { kinds: [30311 as number], authors: [hexPubkey], limit: 1 },
+        { kinds: [30023 as number], authors: [hexPubkey], limit: 10 },
+      ];
+      if (user?.pubkey) filters.push({ kinds: [30009 as number], authors: [user.pubkey], limit: 1 });
+      const all = await fetchEventsSettled(ndk, filters);
+      const [photosCheck, videosCheck, recipesCheck, streamsCheck, blogCheck, myBadges] = splitByFilter(
+        all,
+        filters as Filter[]
       );
+
+      const hasP = photosCheck.some((e) => e.content.match(/https?:\/\/[^\s]+\.(jpg|jpeg|png|webp|gif)/i));
       setHasPhotos(hasP);
 
-      const videosCheck = await fetchEventsSettled(ndk, {
-        kinds: [1, 1063],
-        authors: [hexPubkey],
-        limit: 20,
-      });
-      const hasV = Array.from(videosCheck).some(
+      const hasV = videosCheck.some(
         (e) => e.kind === 1063 || e.content.match(/https?:\/\/[^\s]+\.(mp4|mov|webm|avi|mkv|m3u8)/i)
       );
       setHasVideos(hasV);
 
-      const recipesCheck = await fetchEventsSettled(ndk, {
-        kinds: [30023 as number],
-        authors: [hexPubkey],
-        '#t': ['recipe', 'zapcooking', 'nostrcooking'],
-        limit: 1,
-      });
-      setHasRecipes(recipesCheck.size > 0);
+      setHasRecipes(recipesCheck.length > 0);
+      setHasLivestreams(streamsCheck.length > 0);
 
-      const streamsCheck = await fetchEventsSettled(ndk, {
-        kinds: [30311 as number],
-        authors: [hexPubkey],
-        limit: 1,
-      });
-      setHasLivestreams(streamsCheck.size > 0);
-
-      const blogCheck = await fetchEventsSettled(ndk, {
-        kinds: [30023 as number],
-        authors: [hexPubkey],
-        limit: 10,
-      });
-      const hasB = Array.from(blogCheck).some((e) => {
+      const hasB = blogCheck.some((e) => {
         const tags = e.tags.map((t) => t[1]);
         return !tags.includes('recipe') && !tags.includes('zapcooking') && !tags.includes('nostrcooking');
       });
       setHasBlog(hasB);
 
-      if (user?.pubkey) {
-        const myBadges = await fetchEventsSettled(ndk, {
-          kinds: [30009 as number],
-          authors: [user.pubkey],
-          limit: 1,
-        });
-        setIsBadgeCreator(myBadges.size > 0);
-      }
+      if (user?.pubkey) setIsBadgeCreator((myBadges ?? []).length > 0);
     };
 
     checkAll();

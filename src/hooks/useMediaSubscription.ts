@@ -2,6 +2,8 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { NDKEvent, NDKSubscriptionCacheUsage } from '@nostr-dev-kit/ndk';
 import type { NDKFilter } from '@nostr-dev-kit/ndk';
 import NDK from '@nostr-dev-kit/ndk';
+import { authorFilters } from '../lib/requests/chunks';
+import { capNotes, capOlder } from '../lib/requests/feedWindow';
 
 export interface MediaItem {
     id: string;
@@ -153,7 +155,8 @@ export function useMediaSubscription(
         return null;
     }, []);
 
-    const addMediaItems = useCallback((newItems: MediaItem[]) => {
+    // `older`: a "load more" page; at the ceiling the newest give way instead of the page just read.
+    const addMediaItems = useCallback((newItems: MediaItem[], older = false) => {
         if (newItems.length === 0) return;
         setMediaItems((prev) => {
             const seenUrls = new Set<string>();
@@ -175,7 +178,10 @@ export function useMediaSubscription(
                 }
             }
 
-            return result.sort((a, b) => b.created_at - a.created_at).slice(0, 150);
+            // The ceiling (MAX_NOTES). It used to keep the newest 150, which threw away every older page as soon as
+            // "load more" read it.
+            const sorted = result.sort((a, b) => b.created_at - a.created_at);
+            return older ? capOlder(sorted) : capNotes(sorted);
         });
     }, []);
 
@@ -185,29 +191,25 @@ export function useMediaSubscription(
         setIsLoadingMoreMedia(true);
         try {
             const authors = await getFollows();
-            const filter: NDKFilter = {
-                kinds: [1, 1063],
-                authors: authors,
-                limit: 50,
-                until: mediaUntil,
-            };
+            const filters: NDKFilter[] = authorFilters(
+                { kinds: [1, 1063], limit: 50, until: mediaUntil },
+                authors
+            );
 
             // Paging keeps NDK's full wait: an early answer would leave a gap before the next page's `until`.
-            const events = await ndk.fetchEvents(filter);
+            const events = await ndk.fetchEvents(filters);
+            const raw = Array.from(events);
 
-            const newItems = Array.from(events)
+            const newItems = raw
                 .map(processMediaEvent)
                 .filter((i): i is MediaItem => i !== null);
+            addMediaItems(newItems, true);
 
-            if (newItems.length === 0) {
-                setHasMoreMedia(false);
-                return;
-            }
-
-            addMediaItems(newItems);
-
-            const oldest = newItems.sort((a, b) => a.created_at - b.created_at)[0];
-            if (oldest?.created_at) setMediaUntil(oldest.created_at - 1);
+            // The cursor moves from the oldest RAW event, and paging stops only on a short raw page: a page of 50
+            // notes with no picture in it used to end paging for good.
+            const oldestRaw = raw.reduce((m, e) => Math.min(m, e.created_at ?? m), Infinity);
+            if (Number.isFinite(oldestRaw)) setMediaUntil(oldestRaw - 1);
+            if (raw.length < 50) setHasMoreMedia(false);
         } catch (e) {
             console.error('Error loading more media:', e);
         } finally {
@@ -229,10 +231,13 @@ export function useMediaSubscription(
         });
 
         let sub: import('@nostr-dev-kit/ndk').NDKSubscription | undefined;
+        let cancelled = false;
         const startMediaSub = async () => {
             const authors = await getFollows();
-            const filter: NDKFilter = { kinds: [1063], authors: authors, limit: 25 };
-            sub = ndk.subscribe(filter, {
+            // Unmounted while the follows loaded: open nothing that would never be stopped.
+            if (cancelled) return;
+            const filters: NDKFilter[] = authorFilters({ kinds: [1063], limit: 25 }, authors);
+            sub = ndk.subscribe(filters, {
                 closeOnEose: true,
                 cacheUsage: NDKSubscriptionCacheUsage.CACHE_FIRST,
                 groupable: false,
@@ -274,6 +279,7 @@ export function useMediaSubscription(
         };
         startMediaSub();
         return () => {
+            cancelled = true;
             if (sub) sub.stop();
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps

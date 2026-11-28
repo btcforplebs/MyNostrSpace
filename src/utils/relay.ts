@@ -45,6 +45,8 @@ export const APP_RELAYS = {
   STATS: config.stats,
   /** Follower count (kind 3 #p): one relay, so 50-100 KB kind 3s aren't downloaded from many. */
   FOLLOWER_COUNT: config.followerCount,
+  /** Relays asked NIP-45 COUNT for profile stats (damus + primal answered COUNT, measured 2026-11-28). */
+  COUNT: config.count,
   FILM: config.film,
   VIDEO_ROOMS: config.videoRooms,
   /** The relay hint zap.stream live events carry. */

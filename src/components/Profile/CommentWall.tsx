@@ -10,6 +10,8 @@ import { Avatar } from '../Shared/Avatar';
 import { useProfile } from '../../hooks/useProfile';
 import { publishWithDiscovery } from '../../utils/publishWithDiscovery';
 import './CommentWall.css';
+import { splitByFilter } from '../../lib/requests/queryMany';
+import type { Filter } from 'nostr-tools/filter';
 import { fetchEventsSettled } from '../../lib/relays/fetchSettled';
 
 interface CommentWallProps {
@@ -68,13 +70,10 @@ export const CommentWall = ({ pubkey }: CommentWallProps) => {
           authorFilter.until = untilTimestamp;
         }
 
-        const [mentions, posts] = await Promise.all([
-          fetchEventsSettled(ndk, mentionFilter),
-          fetchEventsSettled(ndk, authorFilter),
-        ]);
-
-        const mentionsArr = Array.from(mentions);
-        const postsArr = Array.from(posts);
+        // One REQ per relay with both filters, split back by filter for the per-filter cursors below. Paging, so
+        // NDK's full wait (an early answer would leave a gap before the next `until`).
+        const both = await ndk.fetchEvents([mentionFilter, authorFilter]);
+        const [mentionsArr, postsArr] = splitByFilter(both, [mentionFilter, authorFilter] as Filter[]);
 
         // Combine arrays
         const eventsArray = [...mentionsArr, ...postsArr];

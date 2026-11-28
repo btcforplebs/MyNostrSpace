@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useCallback, memo } from 'react';
+import { useSubscriptionScope } from '../../hooks/useSubscriptionScope';
 import { Link } from 'react-router-dom';
 import { useNostr } from '../../context/NostrContext';
 import { NDKEvent, NDKSubscriptionCacheUsage, type NDKFilter } from '@nostr-dev-kit/ndk';
@@ -56,6 +57,7 @@ const AuthorLink = memo(({ pubkey }: { pubkey: string }) => {
 
 export const RecipesPage = () => {
   const { ndk, user: loggedInUser } = useNostr();
+  const track = useSubscriptionScope();
   const { layoutCss } = useCustomLayout(loggedInUser?.pubkey);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [loading, setLoading] = useState(true);
@@ -180,7 +182,8 @@ export const RecipesPage = () => {
       limit: 50,
     };
 
-    const sub = ndk.subscribe(filter, { closeOnEose: true });
+    // Stopped on unmount even if a relay never sends EOSE (useSubscriptionScope).
+    const sub = track(ndk.subscribe(filter, { closeOnEose: true }));
     sub.on('event', handleEvent);
     sub.on('eose', () => {
       setLoadingMore(false);
@@ -191,7 +194,7 @@ export const RecipesPage = () => {
         setHasMore(false);
       }
     });
-  }, [ndk, recipes, loadingMore, hasMore, handleEvent, processBuffer]);
+  }, [ndk, recipes, loadingMore, hasMore, handleEvent, processBuffer, track]);
 
   // Infinite Scroll
   useEffect(() => {

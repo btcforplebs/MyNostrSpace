@@ -2,6 +2,11 @@ import { useState, useCallback } from 'react';
 import { NDKEvent, NDKRelaySet } from '@nostr-dev-kit/ndk';
 import NDK from '@nostr-dev-kit/ndk';
 import { filterRelays, APP_RELAYS } from '../utils/relay';
+import { countOn } from '../lib/requests/count';
+import { useSubscriptionScope } from './useSubscriptionScope';
+
+/** At most this many events are downloaded to count one stat when COUNT isn't available. */
+export const STATS_EVENT_LIMIT = 2000;
 
 interface Stats {
     followers: number | null;
@@ -20,6 +25,8 @@ export function useProfileStats(
         zaps: null,
     });
     const [loadingStats, setLoadingStats] = useState(false);
+    // The three stats subscriptions stop when the page unmounts, EOSE or not.
+    const track = useSubscriptionScope();
 
     const fetchStats = useCallback(async () => {
         if (loadingStats || !ndk || !user?.pubkey) return;
@@ -63,22 +70,44 @@ export function useProfileStats(
                 }, 500); // Update UI every 500ms at most
             };
 
-            // Follower count: use ONLY Antiprimal to avoid downloading massive Kind 3 events
-            // from multiple relays. Each Kind 3 event is 50-100KB+ (contains ALL of someone's follows).
+            // Followers and posts: NIP-45 COUNT first (a number from the relay instead of every event; a follower
+            // is a 50-100 KB kind 3). Only when no relay answers COUNT are the events counted, and then with a
+            // limit. Zaps are summed from their receipts, so those are always events, with a limit.
+            const [followerCount, postCount] = await Promise.all([
+                countOn(ndk, APP_RELAYS.COUNT, { kinds: [3], '#p': [user.pubkey] }),
+                countOn(ndk, APP_RELAYS.COUNT, { kinds: [1], authors: [user.pubkey] }),
+            ]);
+            if (followerCount !== null) currentFollowers = followerCount;
+            if (postCount !== null) currentPosts = postCount;
+            if (followerCount !== null || postCount !== null) scheduleUpdate();
+
+            const noSub = { on: () => {} };
             const antiprimalOnly = NDKRelaySet.fromRelayUrls(APP_RELAYS.FOLLOWER_COUNT, ndk);
-            const followersSub = ndk.subscribe(
-                { kinds: [3], '#p': [user.pubkey] },
-                { closeOnEose: true, relaySet: antiprimalOnly }
-            );
+            const followersSub =
+                followerCount === null
+                    ? track(
+                          ndk.subscribe(
+                              { kinds: [3], '#p': [user.pubkey], limit: STATS_EVENT_LIMIT },
+                              { closeOnEose: true, relaySet: antiprimalOnly }
+                          )
+                      )
+                    : noSub;
 
-            const postsSub = ndk.subscribe(
-                { kinds: [1], authors: [user.pubkey] },
-                { closeOnEose: true, relaySet: targetRelays }
-            );
+            const postsSub =
+                postCount === null
+                    ? track(
+                          ndk.subscribe(
+                              { kinds: [1], authors: [user.pubkey], limit: STATS_EVENT_LIMIT },
+                              { closeOnEose: true, relaySet: targetRelays }
+                          )
+                      )
+                    : noSub;
 
-            const zapsSub = ndk.subscribe(
-                { kinds: [9735], '#p': [user.pubkey] },
-                { closeOnEose: true, relaySet: targetRelays }
+            const zapsSub = track(
+                ndk.subscribe(
+                    { kinds: [9735], '#p': [user.pubkey], limit: STATS_EVENT_LIMIT },
+                    { closeOnEose: true, relaySet: targetRelays }
+                )
             );
 
             followersSub.on('event', (ev: NDKEvent) => {
@@ -144,8 +173,11 @@ export function useProfileStats(
                 }
             };
 
-            followersSub.on('eose', onDone);
-            postsSub.on('eose', onDone);
+            // A count that came from COUNT has no subscription to wait for.
+            if (followerCount !== null) onDone();
+            else followersSub.on('eose', onDone);
+            if (postCount !== null) onDone();
+            else postsSub.on('eose', onDone);
             zapsSub.on('eose', onDone);
 
             // Safety timeout
@@ -154,7 +186,7 @@ export function useProfileStats(
             console.error('Error starting stats stream:', e);
             setLoadingStats(false);
         }
-    }, [loadingStats, ndk, user, allBlockedPubkeys]);
+    }, [loadingStats, ndk, user, allBlockedPubkeys, track]);
 
     return { stats, loadingStats, fetchStats };
 }

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNostr } from '../../context/NostrContext';
 import { NDKEvent } from '@nostr-dev-kit/ndk';
+import { fetchEventsSettled } from '../../lib/relays/fetchSettled';
 
 interface BadgeDefinition {
   id: string;
@@ -38,7 +39,7 @@ export const AwardBadgeModal = ({
     const fetchMyBadges = async () => {
       setLoading(true);
       try {
-        const events = await ndk.fetchEvents({
+        const events = await fetchEventsSettled(ndk, {
           kinds: [30009 as number],
           authors: [loggedInUser.pubkey],
         });

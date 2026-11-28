@@ -6,6 +6,7 @@ import { NDKEvent, NDKKind, NDKRelaySet, type NDKFilter } from '@nostr-dev-kit/n
 import { Navbar } from '../Shared/Navbar';
 import { publishWithDiscovery } from '../../utils/publishWithDiscovery';
 import './VideoRoomPage.css';
+import { APP_RELAYS } from '../../utils/relay';
 
 const CONNECTION_TIMEOUT = 10000;
 
@@ -197,13 +198,7 @@ export const VideoRoomPage = () => {
       console.log('Publishing deletion event to all relays...', event);
 
       // Publish to multiple major relays explicitly
-      const relayUrls = [
-        'wss://relay.damus.io',
-        'wss://relay.primal.net',
-        'wss://relay.nostr.band',
-        'wss://nos.lol',
-        'wss://relay.snort.social',
-      ];
+      const relayUrls = APP_RELAYS.VIDEO_ROOMS;
 
       let successCount = 0;
       for (const url of relayUrls) {

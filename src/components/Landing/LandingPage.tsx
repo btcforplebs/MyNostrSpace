@@ -5,6 +5,7 @@ import { NDKEvent, NDKKind, type NDKFilter } from '@nostr-dev-kit/ndk';
 import { WavlakePlayer } from '../Music/WavlakePlayer';
 import { Navbar } from '../Shared/Navbar';
 import './LandingPage.css';
+import { fetchEventsSettled } from '../../lib/relays/fetchSettled';
 
 export const LandingPage = () => {
   const { login, loginWithNip46, ndk } = useNostr();
@@ -204,7 +205,7 @@ export const LandingPage = () => {
         const chunk = pks.slice(i, i + 10);
         const filter: NDKFilter = { kinds: [0], authors: chunk };
         try {
-          const profileEvents = await ndk.fetchEvents(filter);
+          const profileEvents = await fetchEventsSettled(ndk, filter);
           profileEvents.forEach((event) => {
             try {
               const profile = JSON.parse(event.content);

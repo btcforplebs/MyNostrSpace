@@ -28,6 +28,7 @@ import './ProfilePage.css';
 import { isBlockedUser } from '../../utils/blockedUsers';
 import { AwardBadgeModal } from '../Badges/AwardBadgeModal';
 import { useProfileStats } from '../../hooks/useProfileStats';
+import { fetchEventsSettled } from '../../lib/relays/fetchSettled';
 
 const ProfilePage = () => {
   const { user, ndk } = useNostr();
@@ -69,19 +70,27 @@ const ProfilePage = () => {
 
     const checkAll = async () => {
       // These are lightweight checks
-      const photosCheck = await ndk.fetchEvents({ kinds: [1], authors: [hexPubkey], limit: 20 });
+      const photosCheck = await fetchEventsSettled(ndk, {
+        kinds: [1],
+        authors: [hexPubkey],
+        limit: 20,
+      });
       const hasP = Array.from(photosCheck).some(
         (e) => e.content.match(/https?:\/\/[^\s]+\.(jpg|jpeg|png|webp|gif)/i)
       );
       setHasPhotos(hasP);
 
-      const videosCheck = await ndk.fetchEvents({ kinds: [1, 1063], authors: [hexPubkey], limit: 20 });
+      const videosCheck = await fetchEventsSettled(ndk, {
+        kinds: [1, 1063],
+        authors: [hexPubkey],
+        limit: 20,
+      });
       const hasV = Array.from(videosCheck).some(
         (e) => e.kind === 1063 || e.content.match(/https?:\/\/[^\s]+\.(mp4|mov|webm|avi|mkv|m3u8)/i)
       );
       setHasVideos(hasV);
 
-      const recipesCheck = await ndk.fetchEvents({
+      const recipesCheck = await fetchEventsSettled(ndk, {
         kinds: [30023 as number],
         authors: [hexPubkey],
         '#t': ['recipe', 'zapcooking', 'nostrcooking'],
@@ -89,14 +98,14 @@ const ProfilePage = () => {
       });
       setHasRecipes(recipesCheck.size > 0);
 
-      const streamsCheck = await ndk.fetchEvents({
+      const streamsCheck = await fetchEventsSettled(ndk, {
         kinds: [30311 as number],
         authors: [hexPubkey],
         limit: 1,
       });
       setHasLivestreams(streamsCheck.size > 0);
 
-      const blogCheck = await ndk.fetchEvents({
+      const blogCheck = await fetchEventsSettled(ndk, {
         kinds: [30023 as number],
         authors: [hexPubkey],
         limit: 10,
@@ -108,7 +117,7 @@ const ProfilePage = () => {
       setHasBlog(hasB);
 
       if (user?.pubkey) {
-        const myBadges = await ndk.fetchEvents({
+        const myBadges = await fetchEventsSettled(ndk, {
           kinds: [30009 as number],
           authors: [user.pubkey],
           limit: 1,

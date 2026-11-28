@@ -6,6 +6,7 @@ import { isBlockedUser, hasBlockedKeyword } from '../../utils/blockedUsers';
 import { Navbar } from '../Shared/Navbar';
 import { APP_RELAYS } from '../../utils/relay';
 import './SearchPage.css';
+import { fetchEventsSettled } from '../../lib/relays/fetchSettled';
 
 interface SearchResult {
   id: string;
@@ -39,7 +40,8 @@ export const SearchPage = () => {
 
         // Fetch profiles (kind 0) from search relays with higher limit
         // Fetch profiles (kind 0) from search relays using NIP-50
-        const profileEvents = await ndk.fetchEvents(
+        const profileEvents = await fetchEventsSettled(
+          ndk,
           { kinds: [0], search: query, limit: 50 },
           { relaySet: searchRelaySet }
         );
@@ -74,7 +76,8 @@ export const SearchPage = () => {
         });
 
         // Fetch posts (kind 1) from search relays using NIP-50
-        const noteEvents = await ndk.fetchEvents(
+        const noteEvents = await fetchEventsSettled(
+          ndk,
           { kinds: [1], search: query, limit: 100 },
           { relaySet: searchRelaySet }
         );

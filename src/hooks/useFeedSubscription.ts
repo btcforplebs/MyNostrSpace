@@ -75,6 +75,7 @@ export function useFeedSubscription(
                 limit: 20,
                 until: feedUntil,
             };
+            // Paging keeps NDK's full wait: an early answer would leave a gap before the next page's `until`.
             const events = await ndk.fetchEvents(filter);
             const rawEvents = Array.from(events).sort(
                 (a, b) => (a.created_at || 0) - (b.created_at || 0)
@@ -116,6 +117,7 @@ export function useFeedSubscription(
                 limit: 20,
                 until: repliesUntil,
             };
+            // Paging keeps NDK's full wait: an early answer would leave a gap before the next page's `until`.
             const events = await ndk.fetchEvents(filter);
             const rawEvents = Array.from(events).sort(
                 (a, b) => (a.created_at || 0) - (b.created_at || 0)

@@ -192,6 +192,7 @@ export function useMediaSubscription(
                 until: mediaUntil,
             };
 
+            // Paging keeps NDK's full wait: an early answer would leave a gap before the next page's `until`.
             const events = await ndk.fetchEvents(filter);
 
             const newItems = Array.from(events)

@@ -10,6 +10,7 @@ import { Avatar } from '../Shared/Avatar';
 import { useProfile } from '../../hooks/useProfile';
 import { publishWithDiscovery } from '../../utils/publishWithDiscovery';
 import './CommentWall.css';
+import { fetchEventsSettled } from '../../lib/relays/fetchSettled';
 
 interface CommentWallProps {
   pubkey: string;
@@ -68,8 +69,8 @@ export const CommentWall = ({ pubkey }: CommentWallProps) => {
         }
 
         const [mentions, posts] = await Promise.all([
-          ndk.fetchEvents(mentionFilter),
-          ndk.fetchEvents(authorFilter),
+          fetchEventsSettled(ndk, mentionFilter),
+          fetchEventsSettled(ndk, authorFilter),
         ]);
 
         const mentionsArr = Array.from(mentions);
@@ -112,7 +113,7 @@ export const CommentWall = ({ pubkey }: CommentWallProps) => {
           // We might want to limit this too, but for threaded view it's good to have context.
           // Let's keep it simple for now and fetch replies for these specific events.
           const replyFilter: NDKFilter = { kinds: [1], '#e': eventIds };
-          const replies = await ndk.fetchEvents(replyFilter);
+          const replies = await fetchEventsSettled(ndk, replyFilter);
           eventsArray.push(...Array.from(replies));
         }
 

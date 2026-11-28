@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNostr } from '../context/NostrContext';
+import { fetchEventsSettled } from '../lib/relays/fetchSettled';
 
 export const useResolvedPubkey = (identifier?: string) => {
   const { ndk } = useNostr();
@@ -32,7 +33,7 @@ export const useResolvedPubkey = (identifier?: string) => {
         } else {
           // Try to search for it as a name (Search fallback)
           // This allows /p/Tom to work by finding a user named Tom
-          const users = await ndk.fetchEvents({
+          const users = await fetchEventsSettled(ndk, {
             kinds: [0],
             search: identifier,
             limit: 10,

@@ -1,6 +1,7 @@
 import type NDK from '@nostr-dev-kit/ndk';
 import type { NDKFilter } from '@nostr-dev-kit/ndk';
 import { NDKRelaySet } from '@nostr-dev-kit/ndk';
+import { APP_RELAYS } from '../utils/relay';
 
 export interface EventStats {
   likes: number;
@@ -97,10 +98,7 @@ async function processBatch(
   ndk: NDK,
   currentUserPubkeyRef: string | null
 ): Promise<void> {
-  const statsRelaySet = NDKRelaySet.fromRelayUrls(
-    ['wss://relay.damus.io', 'wss://nos.lol', 'wss://antiprimal.net'],
-    ndk
-  );
+  const statsRelaySet = NDKRelaySet.fromRelayUrls(APP_RELAYS.STATS, ndk);
 
   // 1. Initialize stats for all IDs to ensure we don't leave them null
   eventIds.forEach((id) => {

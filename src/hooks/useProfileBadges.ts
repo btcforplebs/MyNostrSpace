@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import NDK, { NDKEvent } from '@nostr-dev-kit/ndk';
 import type { NDKFilter } from '@nostr-dev-kit/ndk';
+import { fetchEventsSettled } from '../lib/relays/fetchSettled';
 
 export interface BadgeDisplay {
     id: string; // The award event ID
@@ -28,7 +29,7 @@ export function useProfileBadges(ndk: NDK | undefined, pubkey: string) {
                 kinds: [8],
                 '#p': [pubkey],
             };
-            const awardEvents = await ndk.fetchEvents(awardFilter);
+            const awardEvents = await fetchEventsSettled(ndk, awardFilter);
 
             // 2) Find this user's accepted badges (kind 30008)
             const profileBadgeFilter: NDKFilter = {
@@ -36,7 +37,7 @@ export function useProfileBadges(ndk: NDK | undefined, pubkey: string) {
                 authors: [pubkey],
                 '#d': ['profile_badges'],
             };
-            const acceptedEventsIter = await ndk.fetchEvents(profileBadgeFilter);
+            const acceptedEventsIter = await fetchEventsSettled(ndk, profileBadgeFilter);
             const acceptedEvents = Array.from(acceptedEventsIter);
 
             // 3) Find the latest 30008
@@ -82,7 +83,7 @@ export function useProfileBadges(ndk: NDK | undefined, pubkey: string) {
 
             if (defsFilter.length > 0) {
                 // Fetch definitions
-                const definitionsIter = await ndk.fetchEvents(defsFilter);
+                const definitionsIter = await fetchEventsSettled(ndk, defsFilter);
                 const definitions = Array.from(definitionsIter);
 
                 // Fetch issuer profiles to get issuer names
@@ -90,7 +91,7 @@ export function useProfileBadges(ndk: NDK | undefined, pubkey: string) {
                 let issuerProfiles: NDKEvent[] = [];
                 if (issuerPubkeys.length > 0) {
                     const profilesFilter: NDKFilter = { kinds: [0], authors: issuerPubkeys };
-                    const pIter = await ndk.fetchEvents(profilesFilter);
+                    const pIter = await fetchEventsSettled(ndk, profilesFilter);
                     issuerProfiles = Array.from(pIter);
                 }
 

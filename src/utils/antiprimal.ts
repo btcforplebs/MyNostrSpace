@@ -1,5 +1,7 @@
-export const ANTIPRIMAL_RELAY = 'wss://antiprimal.net';
-export const PRIMAL_CACHE_RELAY = 'wss://cache.primal.net/v1';
+import { RELAY_CONFIG } from './relay';
+
+export const ANTIPRIMAL_RELAY = RELAY_CONFIG.antiprimal;
+export const PRIMAL_CACHE_RELAY = RELAY_CONFIG.primalCache;
 
 export const PRIMAL_BOT_NPUB = 'npub19qs86y2dasgyd3q2m8v0tvkcdc8ywrjvplp4wwwpweul42xlg56qxjh3jt';
 

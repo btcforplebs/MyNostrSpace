@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNostr } from '../context/NostrContext';
+import { fetchEventsSettled } from '../lib/relays/fetchSettled';
 
 export type RelationshipStatus =
   | 'is you!'
@@ -81,7 +82,7 @@ export const useRelationshipStatus = (
         const followingPubkeys = Array.from(follows).map((u) => u.pubkey);
         let isInWebOfTrust = false;
         if (followingPubkeys.length > 0) {
-          const wotEvents = await ndk.fetchEvents({
+          const wotEvents = await fetchEventsSettled(ndk, {
             kinds: [3],
             authors: followingPubkeys,
             '#p': [targetPubkey],

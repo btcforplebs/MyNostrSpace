@@ -4,6 +4,7 @@ import { Navbar } from '../Shared/Navbar';
 import { type NDKFilter, NDKEvent } from '@nostr-dev-kit/ndk';
 import { RichTextRenderer } from '../Shared/RichTextRenderer';
 import './CalendarPage.css';
+import { fetchEventsSettled } from '../../lib/relays/fetchSettled';
 
 export const CalendarPage = () => {
   const { ndk, user } = useNostr();
@@ -50,7 +51,7 @@ export const CalendarPage = () => {
           limit: 1000,
         };
 
-        const fetchedEvents = await ndk.fetchEvents(filter);
+        const fetchedEvents = await fetchEventsSettled(ndk, filter);
         setEvents(Array.from(fetchedEvents));
       } catch (e) {
         console.error('Failed to fetch calendar events', e);

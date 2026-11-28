@@ -1,8 +1,9 @@
 import { Link } from 'react-router-dom';
 import { NDKEvent } from '@nostr-dev-kit/ndk';
 import { useProfile } from '../../hooks/useProfile';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { readReceipt } from '../../lib/zaps/zaps';
+import { walletPubkeyFor } from '../../lib/zaps/walletKeys';
 
 interface ChatMessageProps {
   msg: NDKEvent;
@@ -10,15 +11,28 @@ interface ChatMessageProps {
 
 export const ChatMessage = ({ msg }: ChatMessageProps) => {
   // If it's a zap, we want to show the zapper's profile, not the relay's
+  // A zap is shown only once it holds up (lib/zaps readReceipt): signed by the recipient's wallet key (looked up
+  // once per recipient), who zapped is the signed zap request's author, and the amount is the invoice's.
+  const [walletKey, setWalletKey] = useState<{ id: string; key: string | null } | null>(null);
+  useEffect(() => {
+    if (msg.kind !== 9735 || !msg.ndk) return;
+    const p = msg.tags.find((t) => t[0] === 'p')?.[1];
+    if (!p) return;
+    let live = true;
+    walletPubkeyFor(msg.ndk, p).then((key) => live && setWalletKey({ id: msg.id, key }));
+    return () => {
+      live = false;
+    };
+  }, [msg]);
   const zapperInfo = useMemo(() => {
     if (msg.kind !== 9735) return null;
-
-    // Only a receipt that holds up (lib/zaps readReceipt): who zapped is the signed zap request's author, and the
-    // amount is the invoice's. A receipt's own "amount" tag, or the request's, was trusted before.
-    const zap = readReceipt(msg.rawEvent());
-    if (!zap) return { pubkey: msg.pubkey, amount: 0, content: '' };
+    const zap =
+      walletKey?.id === msg.id
+        ? readReceipt(msg.rawEvent(), { walletPubkey: walletKey.key })
+        : null;
+    if (!zap) return null;
     return { pubkey: zap.sender, amount: zap.msats / 1000, content: zap.comment };
-  }, [msg]);
+  }, [msg, walletKey]);
 
   const displayPubkey = zapperInfo ? zapperInfo.pubkey : msg.pubkey;
   const { profile } = useProfile(displayPubkey);
@@ -32,19 +46,22 @@ export const ChatMessage = ({ msg }: ChatMessageProps) => {
   // Determine display name
   const displayName = String(
     profile?.name ||
-    profile?.display_name ||
-    msg.author?.profile?.name ||
-    msg.author?.profile?.display_name ||
-    displayPubkey.slice(0, 8)
+      profile?.display_name ||
+      msg.author?.profile?.name ||
+      msg.author?.profile?.display_name ||
+      displayPubkey.slice(0, 8)
   );
 
   // Get profile picture
   const profilePicture = String(
     profile?.picture ||
-    profile?.image ||
-    (zapperInfo ? '' : msg.author?.profile?.picture || msg.author?.profile?.image) ||
-    `https://robohash.org/${displayPubkey}`
+      profile?.image ||
+      (zapperInfo ? '' : msg.author?.profile?.picture || msg.author?.profile?.image) ||
+      `https://robohash.org/${displayPubkey}`
   );
+
+  // A receipt not (yet) proven by the recipient's wallet is not shown at all: no sender, no amount.
+  if (msg.kind === 9735 && !zapperInfo) return null;
 
   if (zapperInfo) {
     return (

@@ -4,22 +4,9 @@ import NDK from '@nostr-dev-kit/ndk';
 import { filterRelays, APP_RELAYS } from '../utils/relay';
 import { countOn } from '../lib/requests/count';
 import { useSubscriptionScope } from './useSubscriptionScope';
-import { payEndpoint, readReceipt, walletPubkeyOf } from '../lib/zaps/zaps';
+import { readReceipt } from '../lib/zaps/zaps';
+import { walletPubkeyFor } from '../lib/zaps/walletKeys';
 
-/** The key the user's own Lightning address signs zap receipts with (null when unknown within 3 s). */
-async function walletPubkeyFor(ndk: NDK, pubkey: string): Promise<string | null> {
-    const endpoint = payEndpoint(ndk.getUser({ pubkey }).profile ?? {});
-    if (!endpoint) return null;
-    try {
-        const ctl = new AbortController();
-        const t = setTimeout(() => ctl.abort(), 3000);
-        const data = await (await fetch(endpoint.url, { signal: ctl.signal })).json();
-        clearTimeout(t);
-        return walletPubkeyOf(data);
-    } catch {
-        return null;
-    }
-}
 
 /** At most this many events are downloaded to count one stat when COUNT isn't available. */
 export const STATS_EVENT_LIMIT = 2000;
@@ -150,7 +137,7 @@ export function useProfileStats(
             zapsSub.on('event', (ev: NDKEvent) => {
                 if (uniqueZapIds.has(ev.id)) return;
                 uniqueZapIds.add(ev.id);
-                const zap = readReceipt(ev.rawEvent(), { recipient: user.pubkey, walletPubkey: walletPubkey ?? undefined });
+                const zap = readReceipt(ev.rawEvent(), { recipient: user.pubkey, walletPubkey });
                 if (zap) {
                     currentZaps = Math.floor(currentZaps + zap.msats / 1000);
                     scheduleUpdate();

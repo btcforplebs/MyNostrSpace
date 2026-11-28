@@ -2,7 +2,9 @@ import type NDK from '@nostr-dev-kit/ndk';
 import type { NDKFilter } from '@nostr-dev-kit/ndk';
 import { NDKRelaySet } from '@nostr-dev-kit/ndk';
 import { APP_RELAYS } from '../utils/relay';
+import type { NostrEvent } from '@nostr-dev-kit/ndk';
 import { readReceipt } from '../lib/zaps/zaps';
+import { walletPubkeyFor } from '../lib/zaps/walletKeys';
 import { pruneIdle, touchIdle } from '../lib/requests/idleCache';
 
 /** At most this many interaction events per batch of notes. */
@@ -128,6 +130,28 @@ async function processBatch(
 
   // Temporary map to hold counts before updating state to avoid too many re-renders
   const tempCounts = new Map<string, EventStats>();
+  const receipts: Array<{ targetId: string; raw: NostrEvent }> = [];
+  // Zap receipts count only when signed by the recipient's wallet (lib/zaps readReceipt, walletKeys): one lookup
+  // per recipient, shared. Anyone can publish a 9735 of any size.
+  const countZaps = async () => {
+    const pOf = (raw: NostrEvent) => raw.tags.find((t) => t[0] === 'p')?.[1];
+    const recipients = [
+      ...new Set(receipts.map((r) => pOf(r.raw)).filter((p): p is string => !!p)),
+    ];
+    const keys = new Map(
+      await Promise.all(recipients.map(async (p) => [p, await walletPubkeyFor(ndk, p)] as const))
+    );
+    for (const { targetId, raw } of receipts) {
+      const p = pOf(raw);
+      const stats = tempCounts.get(targetId);
+      if (
+        stats &&
+        p &&
+        readReceipt(raw, { walletPubkey: keys.get(p) ?? null, recipient: p, eventId: targetId })
+      )
+        stats.zaps++;
+    }
+  };
 
   // Initialize temp counts
   eventIds.forEach((id) => {
@@ -140,7 +164,9 @@ async function processBatch(
     // Check 'e' tags. The standard is the last 'e' tag is the "root" or "reply" target usually,
     // but for simple reactions, any 'e' tag match counts.
     // However, to be precise, we should check all 'e' tags to see which ones match our batch.
-    const targetIds = e.tags.filter((t) => t[0] === 'e' && eventIds.includes(t[1])).map((t) => t[1]);
+    const targetIds = e.tags
+      .filter((t) => t[0] === 'e' && eventIds.includes(t[1]))
+      .map((t) => t[1]);
 
     targetIds.forEach((targetId) => {
       const stats = tempCounts.get(targetId);
@@ -159,30 +185,27 @@ async function processBatch(
       } else if (e.kind === 1) {
         stats.comments++;
       } else if (e.kind === 9735) {
-        // Only a receipt that holds up (lib/zaps readReceipt): a signed zap request for this note, an invoice for
-        // the amount it asked, committing to it. Anyone can publish a 9735.
-        if (readReceipt(e.rawEvent(), { eventId: targetId })) stats.zaps++;
+        // Checked once the batch is in (countZaps): only a receipt signed by the recipient's wallet key counts.
+        receipts.push({ targetId, raw: e.rawEvent() });
       }
     });
   });
 
   return new Promise<void>((resolve) => {
-    const safetyTimeout = setTimeout(() => {
-      sub.stop();
-      tempCounts.forEach((stats, id) => {
-        applyFetchedStats(id, stats);
-      });
-      resolve();
-    }, 4000);
-
-    sub.on('eose', () => {
+    let done = false;
+    const finish = async () => {
+      if (done) return;
+      done = true;
       clearTimeout(safetyTimeout);
+      sub.stop();
+      await countZaps().catch(() => {});
       tempCounts.forEach((stats, id) => {
         applyFetchedStats(id, stats);
       });
-      sub.stop();
       resolve();
-    });
+    };
+    const safetyTimeout = setTimeout(finish, 4000);
+    sub.on('eose', finish);
   });
 }
 

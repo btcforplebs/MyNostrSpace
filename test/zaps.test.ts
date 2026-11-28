@@ -210,7 +210,8 @@ function receipt(
 }
 
 test('a receipt counts only when it holds up', () => {
-  const ok = readReceipt(receipt(), { walletPubkey: WALLET, recipient: RECIPIENT, eventId: NOTE });
+  const W = { walletPubkey: WALLET };
+  const ok = readReceipt(receipt(), { ...W, recipient: RECIPIENT, eventId: NOTE });
   assert.deepEqual(ok, {
     sender: getPublicKey(zapper),
     recipient: RECIPIENT,
@@ -219,15 +220,52 @@ test('a receipt counts only when it holds up', () => {
     eventId: NOTE,
   });
   // the amount is the invoice's, whatever a receipt's own tag says
-  assert.equal(readReceipt(receipt({ amountTag: '1000000000000' }))?.msats, 21_000);
-  assert.equal(readReceipt(receipt({ invoiceAmount: '2100n' })), null); // invoice != what the request asked
-  assert.equal(readReceipt(receipt({ otherHash: true }))?.msats, 21_000); // a wallet's own h is not required
-  assert.equal(readReceipt(receipt({ tamper: true })), null); // the zap request's signature doesn't hold
-  assert.equal(readReceipt(receipt({ signer: zapper }), { walletPubkey: WALLET }), null); // not the recipient's wallet
-  assert.equal(readReceipt(receipt({ p: 'f'.repeat(64) })), null); // receipt p != request p
-  assert.equal(readReceipt(receipt(), { recipient: 'f'.repeat(64) }), null);
-  assert.equal(readReceipt(receipt(), { eventId: 'f'.repeat(64) }), null);
-  assert.equal(readReceipt({ kind: 1, tags: [] }), null);
+  assert.equal(readReceipt(receipt({ amountTag: '1000000000000' }), W)?.msats, 21_000);
+  assert.equal(readReceipt(receipt({ invoiceAmount: '2100n' }), W), null); // invoice != what the request asked
+  assert.equal(readReceipt(receipt({ otherHash: true }), W)?.msats, 21_000); // a wallet's own h is not required
+  assert.equal(readReceipt(receipt({ tamper: true }), W), null); // the zap request's signature doesn't hold
+  assert.equal(readReceipt(receipt({ signer: zapper }), W), null); // not the recipient's wallet
+  assert.equal(readReceipt(receipt({ p: 'f'.repeat(64) }), W), null); // receipt p != request p
+  assert.equal(readReceipt(receipt(), { ...W, recipient: 'f'.repeat(64) }), null);
+  assert.equal(readReceipt(receipt(), { ...W, eventId: 'f'.repeat(64) }), null);
+  assert.equal(readReceipt({ kind: 1, tags: [] }, W), null);
+  // no wallet key known: nothing counts, even a genuine receipt
+  assert.equal(readReceipt(receipt(), { walletPubkey: null }), null);
+  assert.equal(readReceipt(receipt(), { walletPubkey: '' }), null);
+});
+
+test('a forged receipt (two throwaway keys, no amount tag, any checksummed invoice) never counts (Tron, PR 13)', () => {
+  const attacker = generateSecretKey();
+  const fakeWallet = generateSecretKey();
+  const zr = finalizeEvent(
+    {
+      kind: 9734,
+      created_at: 1,
+      content: 'a million sats!',
+      tags: [
+        ['p', RECIPIENT],
+        ['relays', 'wss://r.example'],
+      ],
+    },
+    attacker
+  );
+  const json = JSON.stringify(zr);
+  const forged = finalizeEvent(
+    {
+      kind: 9735,
+      created_at: 1,
+      content: '',
+      tags: [
+        ['p', RECIPIENT],
+        ['bolt11', invoice('10m', sha256Hex(json))],
+        ['description', json],
+      ],
+    },
+    fakeWallet
+  );
+  assert.equal(bolt11AmountMsats(invoice('10m', 'aa'.repeat(32))), 1_000_000_000); // what it would have counted
+  assert.equal(readReceipt(forged, { walletPubkey: null }), null);
+  assert.equal(readReceipt(forged, { walletPubkey: WALLET }), null);
 });
 
 test('requestZapInvoice: refuses an invoice for another amount; accepts the right one', async () => {
@@ -268,4 +306,23 @@ test('requestZapInvoice: refuses an invoice for another amount; accepts the righ
   const cb = new URL(urls.at(-1)!);
   assert.equal(cb.searchParams.get('amount'), '21000');
   await assert.rejects(requestZapInvoice(ndk, { ...ask, profile: {} }, fetch), /Lightning address/);
+});
+
+test("wallet keys: looked up once per recipient; an answer that didn't come is asked again", async () => {
+  const { walletPubkeyFor } = await import('../src/lib/zaps/walletKeys.ts');
+  const R = getPublicKey(generateSecretKey());
+  let calls = 0;
+  let up = false;
+  const fakeNdk = { getUser: () => ({ profile: { lud16: 'carol@example.com' } }) } as never;
+  const fetch = (async () => {
+    calls++;
+    if (!up) throw new Error('down');
+    return { json: async () => ({ allowsNostr: true, nostrPubkey: WALLET }) };
+  }) as unknown as typeof globalThis.fetch;
+  assert.equal(await walletPubkeyFor(fakeNdk, R, fetch), null);
+  await new Promise((r) => setImmediate(r));
+  up = true;
+  assert.equal(await walletPubkeyFor(fakeNdk, R, fetch), WALLET);
+  assert.equal(await walletPubkeyFor(fakeNdk, R, fetch), WALLET);
+  assert.equal(calls, 2);
 });

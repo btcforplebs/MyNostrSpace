@@ -2,9 +2,10 @@
 // - Where to pay: lud16 (name@domain) or lud06 (a bech32 LNURL, which was fetched as if it were a URL), https only.
 // - The LNURL-pay answer must say it takes zaps (allowsNostr + a nostrPubkey) and allow the amount.
 // - The invoice must be for exactly the amount asked: a service can't hand back a bigger invoice.
-// - A zap receipt (kind 9735) counts only when its description is a validly signed zap request for that recipient,
-//   its invoice's amount matches what that request asked, and (when known) it was signed by the recipient's LNURL
-//   service. Anyone can publish a 9735, so its own "amount" tag is never read.
+// - A zap receipt (kind 9735) counts only when it was signed by the recipient's LNURL wallet key (REQUIRED: without
+//   it anyone can make a receipt of any size with two throwaway keys and a checksummed fake invoice; Tron, PR 13),
+//   its description is a validly signed zap request for that recipient, and its invoice's amount matches what that
+//   request asked. Its own "amount" tag is never read.
 // NIP-57 also says the invoice's description hash is sha256(zap request). That is NOT required here: measured
 // 2026-11-28, primal.net's wallet (the largest zap provider) answers fresh invoices with an h that doesn't match,
 // zaps.lol and others send no h at all, and of 150 real receipts on primal only 61 had a matching h. Requiring it
@@ -258,8 +259,8 @@ export interface ZapReceipt {
 }
 
 /**
- * A kind 9735 as a zap, or null when it doesn't hold up. `walletPubkey`: the recipient's LNURL nostrPubkey, when
- * known (only their wallet may sign receipts for them).
+ * A kind 9735 as a zap, or null when it doesn't hold up. `walletPubkey`: the recipient's LNURL nostrPubkey
+ * (walletKeys.ts). Required: when it isn't known nothing counts (null -> null).
  */
 export function readReceipt(
   receipt: { kind?: number; pubkey?: string; tags: string[][] },
@@ -267,10 +268,10 @@ export function readReceipt(
     walletPubkey,
     recipient,
     eventId,
-  }: { walletPubkey?: string; recipient?: string; eventId?: string } = {}
+  }: { walletPubkey: string | null; recipient?: string; eventId?: string }
 ): ZapReceipt | null {
   if (receipt?.kind !== 9735) return null;
-  if (walletPubkey && receipt.pubkey !== walletPubkey) return null;
+  if (!walletPubkey || !HEX64.test(walletPubkey) || receipt.pubkey !== walletPubkey) return null;
   const tag = (k: string) => receipt.tags.find((t) => t[0] === k)?.[1];
   const description = tag('description');
   const pr = tag('bolt11');

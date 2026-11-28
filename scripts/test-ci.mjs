@@ -2,9 +2,17 @@
 // the build too (a test that quietly stops running is how a guard stops guarding), and so does a run of zero tests.
 import { spawnSync } from 'node:child_process';
 
+// A glob, not the directory: Node 24 (CI) runs `node --test test/` as one module named test (Node 26 expands it).
+
 const run = spawnSync(
   process.execPath,
-  ['--test', '--test-force-exit', '--test-timeout=20000', '--test-reporter=tap', 'test/'],
+  [
+    '--test',
+    '--test-force-exit',
+    '--test-timeout=20000',
+    '--test-reporter=tap',
+    'test/**/*.test.ts',
+  ],
   { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
 );
 process.stdout.write(run.stdout ?? '');

@@ -5,6 +5,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import type NDK from '@nostr-dev-kit/ndk';
+import { dmRelaysOf, newestOf, type ListEvent } from '../utils/listSafety';
 
 interface DMRelayCache {
   pubkey: string;
@@ -21,43 +22,15 @@ const CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours
  */
 async function fetchDMRelaysFromNdk(pubkey: string, ndk: NDK): Promise<string[]> {
   try {
-    const user = ndk.getUser({ pubkey });
-    const event = await user.fetchProfile();
-
-    if (!event) {
-      return [];
-    }
-
-    // Kind 10050 is a relay list event
-    // Try to fetch it directly
-    const filter = {
-      kinds: [10050],
-      authors: [pubkey],
-      limit: 1,
-    };
-
-    const events = await ndk.fetchEvents(filter);
-    if (events.size === 0) {
-      return [];
-    }
-
-    const relayEvent = Array.from(events)[0];
-    if (!relayEvent.content) {
-      return [];
-    }
-
-    try {
-      const relayMap = JSON.parse(relayEvent.content);
-      // Kind 10050 contains relays in format { "url": { read: boolean, write: boolean } }
-      return Object.keys(relayMap).filter((url) => {
-        const relay = relayMap[url];
-        // Return relay if it has read enabled (we need it for receiving DMs)
-        return relay && (relay.read === true || relay.read === undefined);
-      });
-    } catch {
-      // If parsing fails, return empty array
-      return [];
-    }
+    // NIP-17: a kind 10050 lists the user's DM inbox relays as `relay` tags. It is looked up whether or not the
+    // user has a kind 0, and the newest copy wins (fetchEvents returns them unordered).
+    const events = await ndk.fetchEvents({ kinds: [10050], authors: [pubkey] });
+    const newest = newestOf(
+      Array.from(events).map((e) => e.rawEvent() as ListEvent),
+      pubkey,
+      10050
+    );
+    return dmRelaysOf(newest);
   } catch (err) {
     console.warn(`Failed to fetch DM relays for ${pubkey}:`, err);
     return [];

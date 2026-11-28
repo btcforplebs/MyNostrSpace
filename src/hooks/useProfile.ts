@@ -1,5 +1,8 @@
 import { useEffect, useState, useCallback } from 'react';
-import { NDKEvent } from '@nostr-dev-kit/ndk';
+import { NDKEvent, NDKRelaySet, profileFromEvent, type NostrEvent } from '@nostr-dev-kit/ndk';
+import { INDEX_RELAY, nextCreatedAt, readRefusal } from '../utils/listSafety';
+import { readOwnList } from '../utils/listRead';
+import { changedFields, profileSaveRefusal, serializeProfile } from '../utils/profileContent';
 import { useNostr } from '../context/NostrContext';
 import {
   subscribeToProfile,
@@ -56,25 +59,59 @@ export const useProfile = (pubkey?: string) => {
     };
   }, [ndk, pubkey]);
 
+  /**
+   * Save the profile form as a spec kind 0. `loaded` is the profile the form was filled from (null: none loaded).
+   * Right before signing, the newest kind 0 is read again from the account's own relays (listSafety rule); the save
+   * is refused when they don't answer, when a newer copy turned up (another app saved), or when the form was never
+   * loaded but a profile exists. Only the fields the form changed are applied, onto the raw copy, so unknown fields
+   * stay. -> true when saved or nothing changed, false when refused or failed (the user was told why).
+   */
   const publishProfile = useCallback(
-    async (newProfile: ExtendedProfile) => {
-      if (!ndk || !pubkey) return;
+    async (form: ExtendedProfile, loaded: ExtendedProfile | null): Promise<boolean> => {
+      if (!ndk || !pubkey) return false;
 
       try {
+        const { read, writeRelays } = await readOwnList(pubkey, 0, {
+          lookup: [...ndk.explicitRelayUrls],
+        });
+        const refusal = readRefusal(0, read) ?? profileSaveRefusal(read.base, loaded);
+        if (refusal) {
+          if (read.base) {
+            const fresh = profileFromEvent(
+              new NDKEvent(ndk, read.base as NostrEvent)
+            ) as ExtendedProfile;
+            setProfile(fresh);
+            updateCachedProfile(pubkey, fresh);
+          }
+          alert(refusal.text);
+          return false;
+        }
+
+        const changes = changedFields(loaded, form);
+        if (!Object.keys(changes).length) return true;
+
         const event = new NDKEvent(ndk);
         event.kind = 0;
-        event.content = JSON.stringify(newProfile);
-        event.tags = [['client', 'MyNostrSpace']];
-        await event.publish();
+        event.content = serializeProfile(read.base?.content, changes);
+        event.tags = [
+          ...(read.base?.tags ?? []).filter((t) => t[0] !== 'client').map((t) => [...t]),
+          ['client', 'MyNostrSpace'],
+        ];
+        event.created_at = nextCreatedAt(read.base);
+        await event.sign();
+        if (event.pubkey !== pubkey) throw new Error('Signer used a different key');
+        const urls = [...new Set([...writeRelays, INDEX_RELAY])];
+        const published = await event.publish(NDKRelaySet.fromRelayUrls(urls, ndk));
+        if (!published.size) throw new Error('No relay took it');
 
-        // Update both local state and cache
-        setProfile(newProfile);
-        updateCachedProfile(pubkey, newProfile);
-
-        alert('Profile metadata updated!');
+        const saved = profileFromEvent(event) as ExtendedProfile;
+        setProfile(saved);
+        updateCachedProfile(pubkey, saved);
+        return true;
       } catch (error) {
         console.error('Error publishing profile:', error);
         alert('Failed to update profile metadata.');
+        return false;
       }
     },
     [ndk, pubkey]

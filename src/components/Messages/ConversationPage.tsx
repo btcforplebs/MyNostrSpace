@@ -11,7 +11,10 @@ import { useMessages } from '../../hooks/useMessages';
 import { useConversation } from '../../hooks/useConversations';
 import { useProfile } from '../../hooks/useProfile';
 import { useCustomLayout } from '../../hooks/useCustomLayout';
-import { NDKEvent } from '@nostr-dev-kit/ndk';
+import { NDKEvent, NDKRelaySet } from '@nostr-dev-kit/ndk';
+import { dmRelaysOf } from '../../hooks/useMessages';
+import { dmCryptoFor, signerHasNip44 } from '../../lib/dms/userCrypto';
+import { rumorFor, wrapFor } from '../../lib/dms/nip17';
 import { MessageItem } from './MessageItem';
 import { MessageComposer } from './MessageComposer';
 import { markConversationAsRead, addMessage } from '../../services/messageCache';
@@ -26,14 +29,24 @@ export const ConversationPage = () => {
   const { profile } = useProfile(conversationWith || '');
 
   const [sending, setSending] = useState(false);
+  // NIP-17 (private: relays don't see who talks to whom) when the signer has NIP-44; NIP-04 otherwise.
+  const [nip17, setNip17] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    if (ndk?.signer) signerHasNip44(ndk).then((ok) => live && setNip17(ok));
+    return () => {
+      live = false;
+    };
+  }, [ndk, ndk?.signer]);
   const [error, setError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Subscribe to messages (uses NDK signer for decryption)
-  const { messages: allMessages, loading, appendMessage } = useMessages(
-    loggedInUser?.pubkey || null,
-    ndk
-  );
+  const {
+    messages: allMessages,
+    loading,
+    appendMessage,
+  } = useMessages(loggedInUser?.pubkey || null, ndk);
 
   // Filter messages for this conversation
   const { messages: conversationMessages, unreadCount } = useConversation(
@@ -80,7 +93,44 @@ export const ConversationPage = () => {
     setError(null);
 
     try {
-      // Encrypt message using signer's NIP-04 support (works with all current signers)
+      if (await signerHasNip44(ndk)) {
+        // NIP-17: one wrap for the other person (to their DM relays) and one for the user's own copy (to theirs).
+        const crypto = dmCryptoFor(ndk, loggedInUser.pubkey);
+        if (!crypto) throw new Error('No signer available. Please log in first.');
+        const rumor = rumorFor(loggedInUser.pubkey, conversationWith, content);
+        const [theirs, mine] = await Promise.all([
+          wrapFor(rumor, crypto, conversationWith),
+          wrapFor(rumor, crypto, loggedInUser.pubkey),
+        ]);
+        const [theirRelays, myRelays] = await Promise.all([
+          dmRelaysOf(ndk, conversationWith),
+          dmRelaysOf(ndk, loggedInUser.pubkey),
+        ]);
+        const sentTo = await new NDKEvent(ndk, theirs).publish(
+          NDKRelaySet.fromRelayUrls(theirRelays, ndk)
+        );
+        if (!sentTo.size) throw new Error("None of the recipient's relays took the message.");
+        await new NDKEvent(ndk, mine)
+          .publish(NDKRelaySet.fromRelayUrls(myRelays, ndk))
+          .catch((e) => console.warn('Own copy not stored:', e));
+        // The own copy's id: its echo from the user's relays is then recognised as this message.
+        const sentMessage = {
+          id: mine.id,
+          owner: loggedInUser.pubkey,
+          conversationWith,
+          content,
+          senderPubkey: loggedInUser.pubkey,
+          originalTimestamp: rumor.created_at,
+          receivedAt: Math.floor(Date.now() / 1000),
+          isOutgoing: true,
+          read: true,
+        };
+        await addMessage(sentMessage);
+        appendMessage(sentMessage);
+        return;
+      }
+
+      // No NIP-44 in this signer: a legacy NIP-04 kind 4.
       let encryptedContent: string;
       try {
         encryptedContent = await (ndk.signer as any).encrypt?.(
@@ -160,14 +210,16 @@ export const ConversationPage = () => {
           </div>
 
           <div className="conversation-messages">
-            <div className="nip04-privacy-banner">
-              <p>
-                <strong>ℹ️ Privacy Notice:</strong> These messages use NIP-04 encryption. Your
-                message content is encrypted, but other users can see{' '}
-                <strong>who you are messaging</strong>. For metadata-private messaging, NIP-17 will
-                be available when signers support NIP-44 encryption.
-              </p>
-            </div>
+            {nip17 === false && (
+              <div className="nip04-privacy-banner">
+                <p>
+                  <strong>ℹ️ Privacy Notice:</strong> Your signer doesn't support NIP-44, so
+                  messages you send use NIP-04 encryption. Your message content is encrypted, but
+                  other users can see <strong>who you are messaging</strong>. Use a signer with
+                  NIP-44 for private (NIP-17) messages.
+                </p>
+              </div>
+            )}
 
             {error && (
               <div className="conversation-error-banner">

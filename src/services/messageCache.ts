@@ -1,9 +1,19 @@
 /**
  * Message Cache Service
- * Stores decrypted DM messages and conversation metadata in Dexie
+ * Stores DM messages and conversation metadata in Dexie. A message's text is stored SEALED with the account's cache
+ * key (lib/dms/cacheCipher.ts: AES-GCM, the key itself encrypted to the user's own key and opened by their signer
+ * once per visit), never as plain text. Without an open cipher (the signer hasn't opened the key yet, or won't)
+ * messages are kept in memory only.
  */
 
 import Dexie, { type Table } from 'dexie';
+import type { Cipher } from '../lib/dms/cacheCipher';
+
+let cipher: { owner: string; c: Cipher } | null = null;
+/** The open cache cipher for `owner` (useMessages sets it once the signer opened the key), or null. */
+export function setMessageCipher(owner: string | null, c: Cipher | null): void {
+  cipher = owner && c ? { owner, c } : null;
+}
 
 export interface CachedDMMessage {
   id: string; // Event ID
@@ -46,6 +56,17 @@ class MessageDB extends Dexie {
         await tx.table('messages').clear();
         await tx.table('conversations').clear();
       });
+    // v3: message text sealed at rest. Rows stored before held plain text: they are deleted (they re-sync from
+    // relays and are stored sealed).
+    this.version(3)
+      .stores({
+        messages: '&id, owner, conversationWith, originalTimestamp',
+        conversations: '&pubkey, lastMessageTime',
+      })
+      .upgrade(async (tx) => {
+        await tx.table('messages').clear();
+        await tx.table('conversations').clear();
+      });
   }
 }
 
@@ -55,14 +76,33 @@ export const db = new MessageDB();
  * Add or update a cached message
  */
 export async function addMessage(message: CachedDMMessage): Promise<void> {
-  await db.messages.put(message);
+  // Stored only sealed, and only for the account whose cipher is open.
+  if (!cipher || cipher.owner !== message.owner) return;
+  await db.messages.put({ ...message, content: await cipher.c.seal(message.content) });
+}
+
+/** A stored row with its text opened, or null when it can't be (no cipher, another key, not sealed). */
+async function opened(row: CachedDMMessage): Promise<CachedDMMessage | null> {
+  if (!cipher || cipher.owner !== row.owner) return null;
+  try {
+    return { ...row, content: await cipher.c.open(row.content) };
+  } catch {
+    return null;
+  }
+}
+
+/** One stored message, opened (null when absent or it can't be opened). */
+export async function getCachedMessage(id: string): Promise<CachedDMMessage | null> {
+  const row = await db.messages.get(id);
+  return row ? opened(row) : null;
 }
 
 /**
  * Get all messages for a specific conversation
  */
 export async function getConversationMessages(pubkey: string): Promise<CachedDMMessage[]> {
-  const messages = await db.messages.where('conversationWith').equals(pubkey).toArray();
+  const rows = await db.messages.where('conversationWith').equals(pubkey).toArray();
+  const messages = (await Promise.all(rows.map(opened))).filter((m): m is CachedDMMessage => !!m);
   return messages.sort((a, b) => a.originalTimestamp - b.originalTimestamp);
 }
 
@@ -72,7 +112,9 @@ export async function getConversationMessages(pubkey: string): Promise<CachedDMM
  * live subscription flush re-sorts state.
  */
 export async function getAllMessages(owner: string): Promise<CachedDMMessage[]> {
-  const messages = await db.messages.where('owner').equals(owner).toArray();
+  const rows = await db.messages.where('owner').equals(owner).toArray();
+  // A row that doesn't open (sealed with a key this browser no longer has) is dropped: it re-syncs from relays.
+  const messages = (await Promise.all(rows.map(opened))).filter((m): m is CachedDMMessage => !!m);
   return messages.sort((a, b) => a.originalTimestamp - b.originalTimestamp);
 }
 
@@ -200,7 +242,8 @@ export async function getMessagesSince(pubkey: string, since: number): Promise<C
     .equals(pubkey)
     .filter((msg) => msg.originalTimestamp > since)
     .toArray();
-  return messages.sort((a, b) => a.originalTimestamp - b.originalTimestamp);
+  const open = (await Promise.all(messages.map(opened))).filter((m): m is CachedDMMessage => !!m);
+  return open.sort((a, b) => a.originalTimestamp - b.originalTimestamp);
 }
 
 /**
@@ -209,7 +252,7 @@ export async function getMessagesSince(pubkey: string, since: number): Promise<C
 export async function getLastMessageForConversation(
   pubkey: string
 ): Promise<CachedDMMessage | undefined> {
-  const messages = await db.messages.where('conversationWith').equals(pubkey).toArray();
+  const messages = await getConversationMessages(pubkey);
   return messages.length > 0 ? messages[messages.length - 1] : undefined;
 }
 

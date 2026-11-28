@@ -5,8 +5,10 @@ import { finalizeEvent, generateSecretKey, getPublicKey, type Event } from 'nost
 import * as nip44 from 'nostr-tools/nip44';
 import {
   dmRelaysFrom,
+  inboxRelaysFrom,
   rumorFor,
   SignerDidNotOpen,
+  signerRefused,
   unwrap,
   wrapFor,
   type UserCrypto,
@@ -45,7 +47,7 @@ test('a message reaches the other person, and the sender can read their own copy
   const mine = await unwrap(forAlice, alice);
   assert.equal(mine?.peer, bob.me);
   assert.equal(mine?.from, alice.me);
-  assert.equal(await unwrap(forBob, carol).catch(() => 'threw'), 'threw'); // carol's signer can't open it
+  assert.equal(await unwrap(forBob, carol), null); // carol's key can't open it (bad MAC): not hers, no retry
 });
 
 test("a seal by one key can't claim another sender", async () => {
@@ -81,16 +83,56 @@ test("a rumor that doesn't name the reader, a bad seal signature, or not a wrap:
   assert.equal(await unwrap({ ...wrap, kind: 4 } as Event, bob), null);
 });
 
-test("a signer that doesn't open it is a retry, not a 'not mine'", async () => {
+test("a signer that doesn't open it is a retry, not a 'not mine'; a bad MAC is not mine", async () => {
   const wrap = await wrapFor(rumorFor(alice.me, bob.me, 'z'), alice, bob.me);
-  await assert.rejects(
-    unwrap(wrap, {
+  for (const msg of [
+    'User rejected the request',
+    'RPC timeout after 30000ms: nip44_decrypt',
+    'Your extension is signed in as another account',
+  ])
+    await assert.rejects(
+      unwrap(wrap, {
+        me: bob.me,
+        decrypt: async () => {
+          throw new Error(msg);
+        },
+      }),
+      SignerDidNotOpen,
+      msg
+    );
+  assert.equal(
+    await unwrap(wrap, {
       me: bob.me,
       decrypt: async () => {
-        throw new Error('user said no');
+        throw new Error('invalid MAC');
       },
     }),
-    SignerDidNotOpen
+    null
+  );
+  assert.equal(signerRefused(Object.assign(new Error('x'), { wrongAccount: true })), true);
+});
+
+test('a seal with tags (e.g. a client tag) is refused before anything is sent', async () => {
+  const tagging = {
+    ...alice,
+    sign: async (t: Parameters<UserCrypto['sign']>[0]) =>
+      finalizeEvent({ ...t, tags: [['client', 'x']] }, alice.sk),
+  };
+  await assert.rejects(wrapFor(rumorFor(alice.me, bob.me, 'q'), tagging, bob.me), /didn't sign/);
+});
+
+test('sending: only to a 10050 inbox (none: not ready for NIP-17); reading falls back', () => {
+  assert.deepEqual(inboxRelaysFrom([{ kind: 10002, tags: [['r', 'wss://read']] }]), []);
+  assert.deepEqual(
+    inboxRelaysFrom([{ kind: 10002, created_at: 9, tags: [['relay', 'wss://not-an-inbox']] }]),
+    []
+  );
+  assert.deepEqual(
+    inboxRelaysFrom([
+      { kind: 10050, created_at: 1, tags: [['relay', 'wss://old']] },
+      { kind: 10050, created_at: 2, tags: [['relay', 'wss://in/']] },
+    ]),
+    ['wss://in']
   );
 });
 

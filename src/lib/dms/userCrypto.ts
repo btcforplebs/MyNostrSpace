@@ -51,9 +51,10 @@ export function dmCryptoFor(ndk: NDK, me: string): DmCrypto | null {
   };
 }
 
-/** Encrypting to the user's own key, for the message cache's key: NIP-44 when the signer has it, else NIP-04. */
-export function selfCryptoFor(c: DmCrypto, nip44: boolean): SelfCrypto {
-  return nip44
-    ? { encrypt: (t) => c.encrypt(c.me, t), decrypt: (ct) => c.decrypt(c.me, ct) }
-    : { encrypt: (t) => c.encrypt04(c.me, t), decrypt: (ct) => c.decrypt04(c.me, ct) };
+/** Encrypting to the user's own key, for the message cache's key, by each scheme. */
+export function selfCryptosFor(c: DmCrypto): Record<'nip44' | 'nip04', SelfCrypto> {
+  return {
+    nip44: { encrypt: (t) => c.encrypt(c.me, t), decrypt: (ct) => c.decrypt(c.me, ct) },
+    nip04: { encrypt: (t) => c.encrypt04(c.me, t), decrypt: (ct) => c.decrypt04(c.me, ct) },
+  };
 }

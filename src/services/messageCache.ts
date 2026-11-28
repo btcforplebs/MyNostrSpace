@@ -9,10 +9,21 @@
 import Dexie, { type Table } from 'dexie';
 import type { Cipher } from '../lib/dms/cacheCipher';
 
-let cipher: { owner: string; c: Cipher } | null = null;
-/** The open cache cipher for `owner` (useMessages sets it once the signer opened the key), or null. */
-export function setMessageCipher(owner: string | null, c: Cipher | null): void {
-  cipher = owner && c ? { owner, c } : null;
+let cipher: { owner: string; c: Cipher; users: number } | null = null;
+/**
+ * Puts `owner`'s open cache cipher in use (useMessages, once the signer opened the key). -> release. Counted: the
+ * cipher stays while any mounted reader holds it (closing one of two didn't used to turn the other's cache off).
+ */
+export function acquireMessageCipher(owner: string, c: Cipher): () => void {
+  if (cipher?.owner === owner) cipher.users++;
+  else cipher = { owner, c, users: 1 };
+  const held = cipher;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    if (cipher === held && --held.users <= 0) cipher = null;
+  };
 }
 
 export interface CachedDMMessage {

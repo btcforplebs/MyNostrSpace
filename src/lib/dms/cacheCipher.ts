@@ -42,33 +42,48 @@ export function cipherFromKey(raw: Uint8Array<ArrayBuffer>): Promise<Cipher> {
     }));
 }
 
+export type Scheme = 'nip44' | 'nip04';
+
 /**
  * The account's cache cipher: the stored key opened by the signer, or a new one made and stored (encrypted to the
- * user) when there is none. -> null when the signer won't open the stored one (then nothing is cached this visit, and
- * the stored key is kept for when the signer answers).
+ * user) when there is none. The stored value names the scheme it was sealed with (Tron, PR 11): a key sealed with
+ * NIP-04 by a signer that later gains NIP-44 still opens with NIP-04. A new key uses `prefer`. -> null when the
+ * signer won't open the stored key (then nothing is cached this visit, and the stored key is kept).
  */
 export async function openCacheCipher(
   stored: string | null,
   save: (value: string) => void,
-  self: SelfCrypto
+  self: Partial<Record<Scheme, SelfCrypto>>,
+  prefer: Scheme
 ): Promise<{ cipher: Cipher; fresh: boolean } | null> {
   if (stored) {
+    let parsed: { v?: number; s?: Scheme; k?: string } | null = null;
+    try {
+      parsed = JSON.parse(stored);
+    } catch {
+      return null;
+    }
+    const open =
+      parsed?.v === 1 && parsed.s && typeof parsed.k === 'string' ? self[parsed.s] : undefined;
+    if (!open) return null;
     let hex: string;
     try {
-      hex = await self.decrypt(stored);
+      hex = await open.decrypt(parsed!.k!);
     } catch {
       return null;
     }
     if (!HEX64.test(hex)) return null;
     return { cipher: await cipherFromKey(hexToBytes(hex)), fresh: false };
   }
+  const seal = self[prefer];
+  if (!seal) return null;
   const raw = crypto.getRandomValues(new Uint8Array(32));
-  let sealed: string;
+  let k: string;
   try {
-    sealed = await self.encrypt(bytesToHex(raw));
+    k = await seal.encrypt(bytesToHex(raw));
   } catch {
     return null;
   }
-  save(sealed);
+  save(JSON.stringify({ v: 1, s: prefer, k }));
   return { cipher: await cipherFromKey(raw), fresh: true };
 }

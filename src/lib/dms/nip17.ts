@@ -70,6 +70,8 @@ function checkedSeal(
     signed.created_at === template.created_at &&
     signed.content === template.content &&
     signed.pubkey === me &&
+    Array.isArray(signed.tags) &&
+    signed.tags.length === 0 && // a seal carries nothing in the clear (no client tag, nothing)
     verifiedCopy(signed);
   if (!ok) throw new Error("Your signer didn't sign the message as asked, so it wasn't sent.");
   return signed;
@@ -116,6 +118,16 @@ export interface OpenedMessage {
 
 /** A signer failure (refused, unreachable, wrong account): the message isn't open yet, so it may be asked again. */
 export class SignerDidNotOpen extends Error {}
+class NotForThisUser extends Error {}
+
+/** Whether a decrypt failure is the signer's (refused, unanswered, unreachable, on another account), not the data's. */
+export function signerRefused(e: unknown): boolean {
+  const err = e as { wrongAccount?: boolean; message?: unknown } | undefined;
+  if (err?.wrongAccount) return true;
+  return /(reject|refus|denied|declin|cancel|timeout|timed out|not answer|n't answer|unreachable|permission|not allowed|another account|wrong account|no signer|not connected|locked)/i.test(
+    String(err?.message ?? e ?? '')
+  );
+}
 
 /**
  * Open a wrap addressed to `me`. -> the message, or null when it isn't one for this user: a bad seal signature, a
@@ -132,7 +144,10 @@ export async function unwrap(
     try {
       return await user.decrypt(peer, ct);
     } catch (e) {
-      throw new SignerDidNotOpen(String((e as Error)?.message ?? e));
+      // The user said no, or the signer couldn't be reached: ask again later. Anything else (a bad MAC, a payload
+      // that isn't NIP-44) is a wrap that isn't for this user: not asked about again (Tron, PR 11).
+      if (signerRefused(e)) throw new SignerDidNotOpen(String((e as Error)?.message ?? e));
+      throw new NotForThisUser();
     }
   };
   try {
@@ -158,7 +173,26 @@ export async function unwrap(
   }
 }
 
-/** Relays a person's DMs go to: their kind 10050 `relay` tags, else their kind 10002 read relays, else `fallback`. */
+/** Where to SEND someone a NIP-17 message: their kind 10050 `relay` tags only. Empty: they haven't said they read
+ *  NIP-17 DMs (NIP-17: clients shouldn't send then), so the caller uses NIP-04 or refuses (Tron, PR 11). */
+export function inboxRelaysFrom(
+  events: Array<{ kind: number; created_at?: number; tags: string[][] }>
+): string[] {
+  const inbox = events
+    .filter((e) => e.kind === 10050)
+    .sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))[0];
+  const ok = (u: string) => /^wss:\/\//i.test(u ?? '') && !/\/\/(localhost|127\.|\[?::1)/i.test(u);
+  return [
+    ...new Set(
+      (inbox?.tags ?? [])
+        .filter((t) => t[0] === 'relay' && ok(t[1]))
+        .map((t) => t[1].trim().replace(/\/+$/, ''))
+    ),
+  ];
+}
+
+/** Where to READ the user's own wraps: their kind 10050 `relay` tags, else their kind 10002 read relays, else
+ *  `fallback` (a wrap someone sent there anyway is still found). */
 export function dmRelaysFrom(
   events: Array<{ kind: number; created_at?: number; tags: string[][] }>,
   fallback: string[]

@@ -15,14 +15,24 @@ import {
   type CachedDMMessage,
   getAllMessages,
   getCachedMessage,
-  setMessageCipher,
+  acquireMessageCipher,
 } from '../services/messageCache';
 import { openCacheCipher } from '../lib/dms/cacheCipher';
-import { dmCryptoFor, selfCryptoFor, signerHasNip44 } from '../lib/dms/userCrypto';
-import { dmRelaysFrom, SignerDidNotOpen, unwrap } from '../lib/dms/nip17';
+import { dmCryptoFor, selfCryptosFor, signerHasNip44 } from '../lib/dms/userCrypto';
+import { dmRelaysFrom, inboxRelaysFrom, SignerDidNotOpen, unwrap } from '../lib/dms/nip17';
 import { accountKey } from '../lib/account/session';
 
-/** The user's DM inbox relays (their 10050, else their 10002 read relays, else the app's relays). */
+/** Someone's NIP-17 inbox: their 10050 relays only, [] when they have none (then they get NIP-04, not NIP-17). */
+export async function inboxRelaysOf(ndk: NDK, pubkey: string): Promise<string[]> {
+  const evs = await ndk
+    .fetchEvents({ kinds: [10050], authors: [pubkey] })
+    .catch(() => new Set<NDKEvent>());
+  return inboxRelaysFrom(
+    [...evs].map((e) => ({ kind: e.kind ?? 0, created_at: e.created_at, tags: e.tags }))
+  );
+}
+
+/** Where the user's own wraps are read (their 10050, else their 10002 read relays, else the app's relays). */
 export async function dmRelaysOf(ndk: NDK, pubkey: string): Promise<string[]> {
   const evs = await ndk
     .fetchEvents({ kinds: [10050, 10002], authors: [pubkey] })
@@ -41,6 +51,9 @@ interface UseMessagesReturn {
 }
 
 const BATCH_DELAY = 300; // milliseconds
+
+/** Wraps found not to be the user's ("<user>:<wrap id>"), for this page session. */
+const notMine = new Set<string>();
 
 /**
  * Hook to subscribe to gift-wrapped DM messages
@@ -121,6 +134,7 @@ export function useMessages(userPubkey: string | null, ndk: NDK | null): UseMess
     }
 
     let cancelled = false;
+    let release: (() => void) | null = null;
     (async () => {
       try {
         // The account's cache key, opened by the signer once per visit (or made now). Until then nothing is kept.
@@ -130,10 +144,11 @@ export function useMessages(userPubkey: string | null, ndk: NDK | null): UseMess
         const got = await openCacheCipher(
           localStorage.getItem(keyName),
           (v) => localStorage.setItem(keyName, v),
-          selfCryptoFor(crypto, await signerHasNip44(ndk))
+          selfCryptosFor(crypto),
+          (await signerHasNip44(ndk)) ? 'nip44' : 'nip04'
         );
         if (cancelled || !got) return;
-        setMessageCipher(userPubkey, got.cipher);
+        release = acquireMessageCipher(userPubkey, got.cipher);
         const cachedMessages = await getAllMessages(userPubkey);
         if (!cancelled) {
           setMessages(cachedMessages);
@@ -145,7 +160,7 @@ export function useMessages(userPubkey: string | null, ndk: NDK | null): UseMess
     })();
     return () => {
       cancelled = true;
-      setMessageCipher(null, null);
+      release?.();
     };
   }, [userPubkey, ndk]);
 
@@ -253,7 +268,8 @@ export function useMessages(userPubkey: string | null, ndk: NDK | null): UseMess
   const handleWrapEvent = useCallback(
     (event: NDKEvent) => {
       if (!userPubkey || !ndk) return;
-      if (processedEventIds.current.has(event.id)) return;
+      if (processedEventIds.current.has(event.id) || notMine.has(`${userPubkey}:${event.id}`))
+        return;
       processedEventIds.current.add(event.id);
       const work = async () => {
         const cached = await getCachedMessage(event.id);
@@ -274,7 +290,12 @@ export function useMessages(userPubkey: string | null, ndk: NDK | null): UseMess
           if (e instanceof SignerDidNotOpen) processedEventIds.current.delete(event.id); // ask again later
           return;
         }
-        if (!msg) return; // not a message for this user
+        if (!msg) {
+          // Not a message for this user (junk p-tagged to them, a bad MAC): not asked about again this session,
+          // so it doesn't cost a signer prompt on every remount (Tron, PR 11).
+          notMine.add(`${userPubkey}:${event.id}`);
+          return;
+        }
         const isOutgoing = msg.from === userPubkey;
         const cachedMessage: CachedDMMessage = {
           id: msg.id,

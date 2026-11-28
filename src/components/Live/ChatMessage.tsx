@@ -1,7 +1,9 @@
 import { Link } from 'react-router-dom';
 import { NDKEvent } from '@nostr-dev-kit/ndk';
 import { useProfile } from '../../hooks/useProfile';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { readReceipt } from '../../lib/zaps/zaps';
+import { walletPubkeyFor } from '../../lib/zaps/walletKeys';
 
 interface ChatMessageProps {
   msg: NDKEvent;
@@ -9,49 +11,28 @@ interface ChatMessageProps {
 
 export const ChatMessage = ({ msg }: ChatMessageProps) => {
   // If it's a zap, we want to show the zapper's profile, not the relay's
+  // A zap is shown only once it holds up (lib/zaps readReceipt): signed by the recipient's wallet key (looked up
+  // once per recipient), who zapped is the signed zap request's author, and the amount is the invoice's.
+  const [walletKey, setWalletKey] = useState<{ id: string; key: string | null } | null>(null);
+  useEffect(() => {
+    if (msg.kind !== 9735 || !msg.ndk) return;
+    const p = msg.tags.find((t) => t[0] === 'p')?.[1];
+    if (!p) return;
+    let live = true;
+    walletPubkeyFor(msg.ndk, p).then((key) => live && setWalletKey({ id: msg.id, key }));
+    return () => {
+      live = false;
+    };
+  }, [msg]);
   const zapperInfo = useMemo(() => {
     if (msg.kind !== 9735) return null;
-
-    try {
-      // 1. Try to get amount from the zap receipt's own tags (sometimes relays add it)
-      const receiptAmountTag = msg.getMatchingTags('amount')[0]?.[1];
-      let amount = receiptAmountTag ? parseInt(receiptAmountTag) / 1000 : 0;
-
-      const description = msg.getMatchingTags('description')[0]?.[1];
-      if (!description) {
-        return {
-          pubkey: msg.pubkey, // Fallback to event pubkey if no request found
-          amount: amount,
-          content: '',
-        };
-      }
-
-      // Sanitize JSON to remove invalid control characters
-      const sanitized = description.replace(/[\x00-\x1F\x7F]/g, (char) => {
-        if (char === '\n' || char === '\t') return char;
-        return '';
-      });
-      const zapRequest = new NDKEvent(msg.ndk, JSON.parse(sanitized));
-
-      // 2. If amount is still 0, try the zap request's amount tag
-      if (amount === 0) {
-        const amountTag = zapRequest.getMatchingTags('amount')[0]?.[1];
-        amount = amountTag ? parseInt(amountTag) / 1000 : 0;
-      }
-
-      const content = zapRequest.content;
-      const zapperPubkey = zapRequest.pubkey;
-
-      return {
-        pubkey: zapperPubkey,
-        amount,
-        content,
-      };
-    } catch (e) {
-      console.error('Failed to parse zap receipt', e);
-      return null;
-    }
-  }, [msg]);
+    const zap =
+      walletKey?.id === msg.id
+        ? readReceipt(msg.rawEvent(), { walletPubkey: walletKey.key })
+        : null;
+    if (!zap) return null;
+    return { pubkey: zap.sender, amount: zap.msats / 1000, content: zap.comment };
+  }, [msg, walletKey]);
 
   const displayPubkey = zapperInfo ? zapperInfo.pubkey : msg.pubkey;
   const { profile } = useProfile(displayPubkey);
@@ -65,19 +46,22 @@ export const ChatMessage = ({ msg }: ChatMessageProps) => {
   // Determine display name
   const displayName = String(
     profile?.name ||
-    profile?.display_name ||
-    msg.author?.profile?.name ||
-    msg.author?.profile?.display_name ||
-    displayPubkey.slice(0, 8)
+      profile?.display_name ||
+      msg.author?.profile?.name ||
+      msg.author?.profile?.display_name ||
+      displayPubkey.slice(0, 8)
   );
 
   // Get profile picture
   const profilePicture = String(
     profile?.picture ||
-    profile?.image ||
-    (zapperInfo ? '' : msg.author?.profile?.picture || msg.author?.profile?.image) ||
-    `https://robohash.org/${displayPubkey}`
+      profile?.image ||
+      (zapperInfo ? '' : msg.author?.profile?.picture || msg.author?.profile?.image) ||
+      `https://robohash.org/${displayPubkey}`
   );
+
+  // A receipt not (yet) proven by the recipient's wallet is not shown at all: no sender, no amount.
+  if (msg.kind === 9735 && !zapperInfo) return null;
 
   if (zapperInfo) {
     return (

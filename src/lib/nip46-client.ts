@@ -1,5 +1,13 @@
 import NDK from '@nostr-dev-kit/ndk';
-import { NDKEvent, NDKUser, type NDKSigner, type NostrEvent } from '@nostr-dev-kit/ndk';
+import {
+  NDKEvent,
+  NDKRelaySet,
+  NDKUser,
+  type NDKSigner,
+  type NostrEvent,
+} from '@nostr-dev-kit/ndk';
+import { checkedPubkey, checkedSignature, isFromSigner } from './signer/nip46Checks';
+import { loadClientKey, storeClientKey } from './signer/keyring';
 import { signerRelays } from './relays/ndkPlumbing';
 import { getPublicKey, generateSecretKey, finalizeEvent } from 'nostr-tools/pure';
 import {
@@ -58,21 +66,25 @@ export class NIP46Client {
   public onAuthUrl?: (url: string) => void;
   private unsubscribe?: () => void;
 
-  constructor(ndk: NDK) {
-    this.ndk = ndk;
+  private relaySet?: NDKRelaySet;
 
-    // Load existing key or generate new one
-    const savedKey = localStorage.getItem('mynostrspace_nip46_client_key');
-    if (savedKey) {
-      this.clientSecretKey = hexToBytes(savedKey);
-      this.clientPubkey = getPublicKey(this.clientSecretKey);
-      console.log('🔑 NIP46Client loaded persisted key:', this.clientPubkey);
-    } else {
-      this.clientSecretKey = generateSecretKey();
-      this.clientPubkey = getPublicKey(this.clientSecretKey);
-      localStorage.setItem('mynostrspace_nip46_client_key', bytesToHex(this.clientSecretKey));
-      console.log('🔑 NIP46Client generated NEW key (saved to storage):', this.clientPubkey);
-    }
+  private constructor(ndk: NDK, clientSecretKey: Uint8Array) {
+    this.ndk = ndk;
+    this.clientSecretKey = clientSecretKey;
+    this.clientPubkey = getPublicKey(clientSecretKey);
+  }
+
+  /**
+   * The client with its key: the stored one (sealed with keyring.ts; a plain one from an earlier version is sealed
+   * now), or a new one, stored sealed. Throws when the page can't seal (plain http) or the sealing key is gone.
+   */
+  static async create(ndk: NDK): Promise<NIP46Client> {
+    const KEY = 'mynostrspace_nip46_client_key';
+    const save = (v: string) => localStorage.setItem(KEY, v);
+    const hex =
+      (await loadClientKey(localStorage.getItem(KEY), save)) ??
+      (await storeClientKey(bytesToHex(generateSecretKey()), save));
+    return new NIP46Client(ndk, hexToBytes(hex));
   }
 
   /**
@@ -87,8 +99,13 @@ export class NIP46Client {
     this.bunkerRelays = url.searchParams.getAll('relay');
     this.secret = url.searchParams.get('secret') || '';
 
-    if (!this.bunkerPubkey) {
+    if (!/^[0-9a-f]{64}$/.test(this.bunkerPubkey)) {
       throw new Error('Invalid bunker URI: missing pubkey');
+    }
+    // Requests and answers go over the bunker's own relays only: a link without one would send them to every
+    // relay the app uses.
+    if (!this.bunkerRelays.length) {
+      throw new Error('Invalid bunker URI: it names no relay to reach the bunker on');
     }
 
     console.log('📍 Bunker pubkey:', this.bunkerPubkey);
@@ -99,6 +116,7 @@ export class NIP46Client {
     // The signer answers only on these: never parked, gated or budgeted.
     this.bunkerRelays.forEach((relay) => signerRelays.add(relay.replace(/\/+$/, '')));
     this.bunkerRelays.forEach((relay) => this.ndk.addExplicitRelay(relay));
+    this.relaySet = NDKRelaySet.fromRelayUrls(this.bunkerRelays, this.ndk);
 
     // Subscribe to responses (kind 24133, p-tag = client pubkey)
     this.subscribeToResponses();
@@ -114,7 +132,7 @@ export class NIP46Client {
     console.log('✅ Connected to bunker!');
 
     // Get user pubkey
-    this.userPubkey = await this.rpc('get_public_key', []);
+    this.userPubkey = checkedPubkey(await this.rpc('get_public_key', []));
     console.log('👤 User pubkey:', this.userPubkey);
   }
 
@@ -129,7 +147,10 @@ export class NIP46Client {
       '#p': [this.clientPubkey],
     };
 
-    const subscription = this.ndk.subscribe(filter);
+    const subscription = this.ndk.subscribe(filter, {
+      closeOnEose: false,
+      relaySet: this.relaySet,
+    });
 
     subscription.on('event', (event: NDKEvent) => {
       this.handleResponse(event.rawEvent()).catch((err) => {
@@ -144,6 +165,8 @@ export class NIP46Client {
    * Handle an incoming response event
    */
   private async handleResponse(event: NostrEvent): Promise<void> {
+    // Only the remote signer may answer: the client key is public, so anyone could p-tag it and encrypt to it.
+    if (!isFromSigner(event, this.bunkerPubkey)) return;
     try {
       // Decrypt content
       const conversationKey = getConversationKey(this.clientSecretKey, event.pubkey);
@@ -224,7 +247,7 @@ export class NIP46Client {
 
           // 4. Publish to bunker relays
           const ndkEvent = new NDKEvent(this.ndk, signedEvent);
-          await ndkEvent.publish();
+          await ndkEvent.publish(this.relaySet);
 
           console.log(`✉️  Published request to ${this.bunkerRelays.length} relays`);
         } catch (error) {
@@ -262,8 +285,8 @@ export class NIP46Client {
       sign: async (event: NostrEvent): Promise<string> => {
         const eventJson = JSON.stringify(event);
         const signedJson = await this.rpc('sign_event', [eventJson]);
-        const signed = JSON.parse(signedJson);
-        return signed.sig;
+        // Only the event asked for, signed by the user's key (nip46Checks.ts).
+        return checkedSignature(event, signedJson, this.getUserPubkey());
       },
 
       encrypt: async (recipient: NDKUser, plaintext: string): Promise<string> => {
@@ -274,23 +297,13 @@ export class NIP46Client {
         return this.rpc('nip04_decrypt', [sender.pubkey, ciphertext]);
       },
 
-      nip44Encrypt: async (recipient: NDKUser, plaintext: string): Promise<string> => {
-        try {
-          return await this.rpc('nip44_encrypt', [recipient.pubkey, plaintext]);
-        } catch {
-          // Fallback to nip04 if nip44 not available
-          return this.rpc('nip04_encrypt', [recipient.pubkey, plaintext]);
-        }
-      },
+      // No silent fall back to NIP-04: a NIP-44 payload sealed with NIP-04 (after any error, a timeout included)
+      // can't be read by the other side, and a NIP-04 ciphertext isn't NIP-44's privacy.
+      nip44Encrypt: async (recipient: NDKUser, plaintext: string): Promise<string> =>
+        this.rpc('nip44_encrypt', [recipient.pubkey, plaintext]),
 
-      nip44Decrypt: async (sender: NDKUser, ciphertext: string): Promise<string> => {
-        try {
-          return await this.rpc('nip44_decrypt', [sender.pubkey, ciphertext]);
-        } catch {
-          // Fallback to nip04 if nip44 not available
-          return this.rpc('nip04_decrypt', [sender.pubkey, ciphertext]);
-        }
-      },
+      nip44Decrypt: async (sender: NDKUser, ciphertext: string): Promise<string> =>
+        this.rpc('nip44_decrypt', [sender.pubkey, ciphertext]),
     } as unknown as NDKSigner;
   }
 

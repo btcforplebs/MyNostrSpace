@@ -131,8 +131,11 @@ export const uploadToBlossom = async (
         continue;
       }
       const url = typeof d?.url === 'string' ? serverUrl(d.url, { keepPath: true }) : null;
-      if (!url) {
-        errors.push(`${hostOf(server)}: no https link in its answer`);
+      // A Blossom link names the blob's hash (BUD-01): one that doesn't could serve anything (Tron, PR 12).
+      if (!url || !url.includes(sha256)) {
+        errors.push(
+          `${hostOf(server)}: ${url ? "its link doesn't name the file's hash" : 'no https link in its answer'}`
+        );
         continue;
       }
       return { ...d, url, sha256, size: bytes.length, type: d.type || mime, server };

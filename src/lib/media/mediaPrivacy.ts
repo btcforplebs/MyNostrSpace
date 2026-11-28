@@ -64,20 +64,26 @@ function tiffGps(b: Bytes, t: number, end: number, fix: boolean): boolean {
   if (at < 0) return false;
   if (!fix) return true;
   const gps = t + u32(ifd0 + 2 + at * 12 + 8);
+  // A GPS block (or one of its values) pointing outside the TIFF can't be zeroed: removing only the pointer would
+  // leave the coordinates in the file, so the file is refused instead (Tron, PR 12).
+  let zeroed = false;
   if (gps + 2 <= end) {
     const m = u16(gps);
     if (gps + 2 + m * 12 + 4 <= end) {
+      zeroed = true;
       for (let i = 0; i < m; i++) {
         const e = gps + 2 + i * 12,
           size = (TYPE_SIZE[u16(e + 2)] ?? 0) * u32(e + 4);
         if (size > 4) {
           const v = t + u32(e + 8);
           if (v >= t && v + size <= end) b.fill(0, v, v + size);
+          else zeroed = false;
         }
       }
       b.fill(0, gps, gps + 2 + m * 12 + 4);
     }
   }
+  if (!zeroed) unfixable = true;
   // IFD0 without the pointer: the entries after it (and the next-IFD offset) move up one slot.
   const entry = ifd0 + 2 + at * 12,
     stop = ifd0 + 2 + n * 12 + 4;
@@ -252,7 +258,11 @@ export const hasLocation = (bytes: Bytes) => locations(bytes, false) > 0;
 export function withoutLocation(bytes: Bytes): Bytes {
   if (!hasLocation(bytes)) return bytes;
   const out = bytes.slice();
+  unfixable = false;
   locations(out, true);
-  if (hasLocation(out)) throw new Error(LOCATION_FAILURE);
+  if (unfixable || hasLocation(out)) throw new Error(LOCATION_FAILURE);
   return out;
 }
+
+/** Set while fixing when a location was found that couldn't be zeroed in place. */
+let unfixable = false;

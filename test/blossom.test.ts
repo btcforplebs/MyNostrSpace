@@ -61,6 +61,18 @@ test('a location in EXIF is removed in place, the rest kept; a file without one 
   assert.equal(LOCATION_FAILURE.includes("wasn't uploaded"), true);
 });
 
+test('a GPS block (or a GPS value) pointing outside the file is refused, not half-removed (Tron, PR 12)', () => {
+  const t = 12; // TIFF starts after SOI, the APP1 marker and length, and "Exif\0\0"
+  const pointerAt = t + 8 + 2 + 12 + 8; // IFD0 entry 2's value: the GPS IFD offset
+  const outside = jpegWithGps();
+  outside[pointerAt] = 0xff; // GPS IFD at 255, past the end
+  assert.equal(hasLocation(outside), true);
+  assert.throws(() => withoutLocation(outside), { message: LOCATION_FAILURE });
+  const badValue = jpegWithGps();
+  badValue[t + 38 + 2 + 8] = 0xf0; // the latitude's value offset -> outside
+  assert.throws(() => withoutLocation(badValue), { message: LOCATION_FAILURE });
+});
+
 test('a location in XMP is blanked', () => {
   const xmp = new TextEncoder().encode(
     '<x:xmpmeta><rdf:Description exif:GPSLatitude="40,26.7N" exif:GPSLongitude="79,58.9W"/></x:xmpmeta>'
@@ -127,6 +139,8 @@ test('upload: location stripped before hashing, one hash-scoped auth, wrong answ
       return json({ sha256: 'f'.repeat(64), url: 'https://liar.example/x' });
     if (url.startsWith('https://plain.example'))
       return json({ sha256: expected, url: 'http://plain.example/x' });
+    if (url.startsWith('https://nohash.example'))
+      return json({ sha256: expected, url: 'https://nohash.example/x.jpg' });
     return json({
       sha256: expected,
       url: `https://good.example/${expected}.jpg`,
@@ -141,6 +155,7 @@ test('upload: location stripped before hashing, one hash-scoped auth, wrong answ
       'https://full.example',
       'https://liar.example',
       'https://plain.example',
+      'https://nohash.example',
       'https://good.example',
       'http://insecure.example',
     ],
@@ -150,7 +165,7 @@ test('upload: location stripped before hashing, one hash-scoped auth, wrong answ
   assert.equal(got.sha256, expected);
   assert.equal(got.url, `https://good.example/${expected}.jpg`);
   const puts = calls.filter((c) => c.method === 'PUT');
-  assert.equal(puts.length, 3); // full.example was stopped by its pre-check; insecure never asked
+  assert.equal(puts.length, 4); // full.example was stopped by its pre-check; insecure never asked
   assert.ok(!calls.some((c) => c.url.startsWith('http://')));
   for (const p of puts) assert.equal(hasLocation(p.body!), false);
   // one authorisation, the same for every server, scoped to the uploaded bytes' hash

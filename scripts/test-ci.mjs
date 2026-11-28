@@ -9,12 +9,16 @@ const run = spawnSync(
 );
 process.stdout.write(run.stdout ?? '');
 process.stderr.write(run.stderr ?? '');
-const count = (name) => Number((run.stdout ?? '').match(new RegExp(`^# ${name} (\\d+)$`, 'm'))?.[1] ?? NaN);
-const tally = Object.fromEntries(['tests', 'pass', 'fail', 'cancelled', 'skipped', 'todo'].map((k) => [k, count(k)]));
+const count = (name) =>
+  Number((run.stdout ?? '').match(new RegExp(`^# ${name} (\\d+)$`, 'm'))?.[1] ?? NaN);
+const tally = Object.fromEntries(
+  ['tests', 'pass', 'fail', 'cancelled', 'skipped', 'todo'].map((k) => [k, count(k)])
+);
 const problems = [];
 if (run.status !== 0) problems.push(`node --test exited ${run.status}`);
 if (!(tally.tests > 0)) problems.push('no tests ran');
-for (const k of ['fail', 'cancelled', 'skipped', 'todo']) if (tally[k] !== 0) problems.push(`${k}: ${tally[k]}`);
+for (const k of ['fail', 'cancelled', 'skipped', 'todo'])
+  if (tally[k] !== 0) problems.push(`${k}: ${tally[k]}`);
 if (tally.pass !== tally.tests) problems.push(`pass ${tally.pass} of ${tally.tests}`);
 if (problems.length) {
   console.error(`\nTest gate FAILED: ${problems.join(', ')}`);

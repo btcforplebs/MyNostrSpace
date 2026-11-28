@@ -25,7 +25,9 @@ Account + verification (`src/lib/account/`, `src/lib/verify/`): account data in 
 
 Own-list writes (kind 3 / 10000 / 10002 / 10050) must go through `writeSafeList` (`src/utils/safeListWrite.ts`), never a bare `NDKEvent.publish()`: a replaceable list replaces the whole list, and a stale or missing base wipes it.
 
-Docker: `docker-compose up --build -d` serves the production build via `server.js` on port 6767 (multi-stage `Dockerfile`, `nginx.conf` for SPA routing/CSP).
+Docker: `docker-compose up --build -d` serves the production build via `server.js` on port 6767 (multi-stage `Dockerfile`). `security.js` holds the Content-Security-Policy, security headers and cache rules that `server.js` sends (hashed `/assets` immutable, HTML `no-cache`); `index.html`'s meta CSP and `nginx.conf` (not used by the Dockerfile) must match it, and `test/security.test.ts` checks both. The CSP has no `'unsafe-eval'`: NDK's emitter is aliased to tseep's eval-free build in `vite.config.ts`.
+
+CI (`.github/workflows/ci.yml`): `npm run lint` (errors fail, React Compiler advisories are warnings), `npm run format:check`, `npm run build`, `npm run test:ci` (fails on any skipped/todo test). `test/support/fakeRelay.ts` is an in-process relay for socket-level tests.
 
 ## Architecture
 

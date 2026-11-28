@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { nip19, SimplePool } from 'nostr-tools';
 import WebSocket from 'ws';
+import { SECURITY_HEADERS, cacheControlFor, escapeHtml } from './security.js';
 
 // Polyfill WebSocket for Node environment
 if (typeof global.WebSocket === 'undefined') {
@@ -16,7 +17,7 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = process.env.PORT || 6767;
 
-const DIST_PATH = path.join(__dirname, 'dist');
+const DIST_PATH = process.env.DIST_PATH || path.join(__dirname, 'dist');
 const INDEX_HTML_PATH = path.join(DIST_PATH, 'index.html');
 
 // Cache the index.html in memory for performance
@@ -141,9 +142,19 @@ async function fetchNostrData(type, id) {
   }
 }
 
-// Static assets
-app.use('/assets', express.static(path.join(DIST_PATH, 'assets'), { maxAge: '1y' }));
-app.use(express.static(DIST_PATH, { index: false }));
+// Security headers and caching on every response (security.js): hashed assets immutable, HTML always revalidated.
+app.use((req, res, next) => {
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
+  res.setHeader('Cache-Control', cacheControlFor(req.path));
+  next();
+});
+
+// Static assets (express.static would set its own Cache-Control: ours above is kept)
+app.use(
+  '/assets',
+  express.static(path.join(DIST_PATH, 'assets'), { cacheControl: false, fallthrough: false })
+);
+app.use(express.static(DIST_PATH, { index: false, cacheControl: false }));
 
 // Main Handler
 app.use(async (req, res) => {
@@ -166,7 +177,9 @@ app.use(async (req, res) => {
     if (meta) {
       let html = cachedIndexHtml;
       console.log(`[Injecting] ${meta.title}`);
-      html = html.replace(/<title>.*?<\/title>/, `<title>${meta.title}</title>`);
+      // Everything here comes from Nostr (a profile's name, a note's text): escaped, or a crafted name would inject
+      // markup into the page served for this URL.
+      html = html.replace(/<title>.*?<\/title>/, `<title>${escapeHtml(meta.title)}</title>`);
       const tags = [
         { name: 'description', content: meta.description },
         { property: 'og:title', content: meta.title },
@@ -181,9 +194,12 @@ app.use(async (req, res) => {
         const attr = t.name ? `name="${t.name}"` : `property="${t.property}"`;
         const regex = new RegExp(`<meta ${attr} content=".*?" \\/>`, 'g');
         if (html.match(regex)) {
-          html = html.replace(regex, `<meta ${attr} content="${t.content}" />`);
+          html = html.replace(regex, () => `<meta ${attr} content="${escapeHtml(t.content)}" />`);
         } else {
-          html = html.replace('</head>', `  <meta ${attr} content="${t.content}" />\n</head>`);
+          html = html.replace(
+            '</head>',
+            () => `  <meta ${attr} content="${escapeHtml(t.content)}" />\n</head>`
+          );
         }
       });
       return res.send(html);
@@ -199,4 +215,6 @@ process.on('SIGTERM', () => {
   process.exit(0);
 });
 
-app.listen(PORT, () => console.log(`Production server running on port ${PORT}`));
+const server = app.listen(PORT, () =>
+  console.log(`Production server running on port ${server.address().port}`)
+);

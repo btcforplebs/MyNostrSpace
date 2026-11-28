@@ -10,7 +10,10 @@ interface Ext {
   getPublicKey(): Promise<string>;
 }
 
-let lastCheck: { expected: string; ok: Promise<boolean> } | null = null;
+/** An answer is reused at most this long: a switch in an extension popup may not fire a focus event on the page. */
+export const ACCOUNT_CHECK_TTL_MS = 30_000;
+
+let lastCheck: { expected: string; ok: Promise<boolean>; at: number } | null = null;
 /** Forget the last answer (on focus, and for tests). */
 export function forgetAccountCheck() {
   lastCheck = null;
@@ -23,12 +26,12 @@ if (typeof globalThis.addEventListener === 'function') {
 }
 
 /** Whether `ext` is on `expected` (once per focus). A getPublicKey that fails isn't cached. */
-export function onAccount(ext: Ext, expected: string): Promise<boolean> {
-  if (lastCheck?.expected !== expected) {
+export function onAccount(ext: Ext, expected: string, now = Date.now()): Promise<boolean> {
+  if (lastCheck?.expected !== expected || now - lastCheck.at >= ACCOUNT_CHECK_TTL_MS) {
     const ok = Promise.resolve()
       .then(() => ext.getPublicKey())
       .then((pk) => pk === expected);
-    lastCheck = { expected, ok };
+    lastCheck = { expected, ok, at: now };
     ok.catch(() => {
       if (lastCheck?.ok === ok) lastCheck = null;
     });

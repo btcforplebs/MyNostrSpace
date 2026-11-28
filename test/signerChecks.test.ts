@@ -4,8 +4,10 @@ import assert from 'node:assert/strict';
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure';
 import { checkedPubkey, checkedSignature, isFromSigner } from '../src/lib/signer/nip46Checks.ts';
 import {
+  ACCOUNT_CHECK_TTL_MS,
   forgetAccountCheck,
   guardExtensionSigner,
+  onAccount,
   WRONG_ACCOUNT,
 } from '../src/lib/signer/nip07Guard.ts';
 
@@ -92,4 +94,16 @@ test('NIP-07: on another account nothing is signed, sealed or opened', async () 
   forgetAccountCheck();
   const gone = guardExtensionSigner(new FakeSigner(), USER, () => undefined);
   await assert.rejects(gone.sign(), /isn't answering/);
+});
+
+test('NIP-07: the account answer is asked again after the TTL, focus event or not', async () => {
+  forgetAccountCheck();
+  let pk = USER;
+  let asked = 0;
+  const ext = { getPublicKey: async () => (asked++, pk) };
+  assert.equal(await onAccount(ext, USER, 1000), true);
+  pk = 'e'.repeat(64); // switched in the extension popup, no focus event
+  assert.equal(await onAccount(ext, USER, 1000 + ACCOUNT_CHECK_TTL_MS - 1), true); // cached
+  assert.equal(await onAccount(ext, USER, 1000 + ACCOUNT_CHECK_TTL_MS), false); // asked again
+  assert.equal(asked, 2);
 });

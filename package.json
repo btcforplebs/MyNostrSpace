@@ -13,6 +13,7 @@
     "test": "node --test --test-force-exit --test-timeout=20000 test/"
   },
   "dependencies": {
+    "@noble/hashes": "^1.8.0",
     "@nostr-dev-kit/ndk": "^2.18.1",
     "@nostr-dev-kit/ndk-cache-dexie": "^2.6.44",
     "dexie": "^4.3.0",

@@ -10,6 +10,7 @@ import {
 import NDK, { NDKUser, NDKNip07Signer } from '@nostr-dev-kit/ndk';
 import NDKCacheAdapterDexie from '@nostr-dev-kit/ndk-cache-dexie';
 import { NIP46Client } from '../lib/nip46-client';
+import { guardExtensionSigner } from '../lib/signer/nip07Guard';
 
 interface NostrContextType {
   ndk: NDK;
@@ -152,6 +153,8 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
       }
 
       const user = await signer.user();
+      // Every sign / encrypt / decrypt first checks the extension is still on this account (nip07Guard.ts).
+      ndk.signer = guardExtensionSigner(signer, user.pubkey);
       await user.fetchProfile();
       setUser(user);
       accountEvents(ndk, user.pubkey);
@@ -184,7 +187,7 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
 
         // Create NIP46 client and connect
         console.log('Creating NIP46Client...');
-        const nip46Client = new NIP46Client(ndk);
+        const nip46Client = await NIP46Client.create(ndk);
         nip46Client.onAuthUrl = (url) => {
           console.log('🔗 NIP-46 Auth URL received:', url);
           window.open(url, 'signet-auth', 'width=450,height=700');

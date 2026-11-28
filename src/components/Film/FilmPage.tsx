@@ -89,77 +89,74 @@ export const FilmPage = () => {
   // Use a ref for movies to check duplicates without dependency issues
   const moviesRef = useRef<Set<string>>(new Set());
 
-  const fetchMovies = useCallback(
-    (ndk: NDK) => {
-      const filter: NDKFilter = {
-        authors: [MOVIE_PUBKEY],
-        kinds: [1], // Text notes containing movie info
-        limit: 2000, // Significantly increased limit
-      };
+  const fetchMovies = useCallback((ndk: NDK) => {
+    const filter: NDKFilter = {
+      authors: [MOVIE_PUBKEY],
+      kinds: [1], // Text notes containing movie info
+      limit: 2000, // Significantly increased limit
+    };
 
-      // A movie catalog doesn't need a live stream, and CACHE_FIRST avoids
-      // re-pulling the whole history from the network on every visit.
-      const sub = ndk.subscribe(filter, {
-        closeOnEose: true,
-        cacheUsage: NDKSubscriptionCacheUsage.CACHE_FIRST,
-      });
+    // A movie catalog doesn't need a live stream, and CACHE_FIRST avoids
+    // re-pulling the whole history from the network on every visit.
+    const sub = ndk.subscribe(filter, {
+      closeOnEose: true,
+      cacheUsage: NDKSubscriptionCacheUsage.CACHE_FIRST,
+    });
 
-      // Batch updates to prevent UI freezing
-      let eventBuffer: Movie[] = [];
-      let isUpdatePending = false;
+    // Batch updates to prevent UI freezing
+    let eventBuffer: Movie[] = [];
+    let isUpdatePending = false;
 
-      const flushBuffer = () => {
-        if (!mountedRef.current) return;
-        if (eventBuffer.length === 0) {
-          // Called on EOSE too — just clear the spinner (no-op if already false).
-          setLoading(false);
-          return;
+    const flushBuffer = () => {
+      if (!mountedRef.current) return;
+      if (eventBuffer.length === 0) {
+        // Called on EOSE too — just clear the spinner (no-op if already false).
+        setLoading(false);
+        return;
+      }
+
+      setMovies((prev) => {
+        const newMovies = [...prev];
+        let added = false;
+
+        for (const movie of eventBuffer) {
+          if (!moviesRef.current.has(movie.id)) {
+            newMovies.push(movie);
+            moviesRef.current.add(movie.id);
+            added = true;
+          }
         }
 
-        setMovies((prev) => {
-          const newMovies = [...prev];
-          let added = false;
+        if (!added) return prev;
 
-          for (const movie of eventBuffer) {
-            if (!moviesRef.current.has(movie.id)) {
-              newMovies.push(movie);
-              moviesRef.current.add(movie.id);
-              added = true;
-            }
-          }
-
-          if (!added) return prev;
-
-          return newMovies.sort((a, b) => {
-            return (b.event.created_at || 0) - (a.event.created_at || 0);
-          });
+        return newMovies.sort((a, b) => {
+          return (b.event.created_at || 0) - (a.event.created_at || 0);
         });
+      });
 
-        setLoading(false); // First batch received, stop loading spinner
-        eventBuffer = [];
-        isUpdatePending = false;
-      };
+      setLoading(false); // First batch received, stop loading spinner
+      eventBuffer = [];
+      isUpdatePending = false;
+    };
 
-      sub.on('event', (event: NDKEvent) => {
-        // console.log('DEBUG: Event received', event.id);
-        const movie = parseMovieEvent(event);
-        if (movie) {
-          eventBuffer.push(movie);
-          if (!isUpdatePending) {
-            isUpdatePending = true;
-            setTimeout(flushBuffer, 500); // Debounce updates
-          }
+    sub.on('event', (event: NDKEvent) => {
+      // console.log('DEBUG: Event received', event.id);
+      const movie = parseMovieEvent(event);
+      if (movie) {
+        eventBuffer.push(movie);
+        if (!isUpdatePending) {
+          isUpdatePending = true;
+          setTimeout(flushBuffer, 500); // Debounce updates
         }
-      });
+      }
+    });
 
-      sub.on('eose', () => {
-        flushBuffer();
-      });
+    sub.on('eose', () => {
+      flushBuffer();
+    });
 
-      return sub;
-    },
-    []
-  );
+    return sub;
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;

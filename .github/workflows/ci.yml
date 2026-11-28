@@ -1,0 +1,32 @@
+# Lint, type-check + build, and every test, on each push and pull request. A skipped test fails the build
+# (scripts/test-ci.mjs).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # The tests are TypeScript run directly by node --test (type stripping needs Node 22.18+).
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Lint (errors fail; warnings are reported)
+        run: npm run lint
+      - name: Formatting
+        run: npm run format:check
+      - name: Type-check and build
+        run: npm run build
+      - name: Tests (none may be skipped)
+        run: npm run test:ci

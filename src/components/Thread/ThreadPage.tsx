@@ -122,9 +122,7 @@ const ThreadItemRow = memo(
       >
         <FeedItem event={node.event} hideThreadButton={true} />
         {node.children.length > 0 && (
-          <div className="reply-children">
-            {onRenderThread(node.children, depth + 1)}
-          </div>
+          <div className="reply-children">{onRenderThread(node.children, depth + 1)}</div>
         )}
       </div>
     );
@@ -170,13 +168,13 @@ export const ThreadPage = () => {
     const nodesMap = new Map<string, ThreadNode>();
 
     // Create nodes for all replies
-    allReplies.forEach(event => {
+    allReplies.forEach((event) => {
       nodesMap.set(event.id, { event, children: [] });
     });
 
     const rootNodes: ThreadNode[] = [];
 
-    allReplies.forEach(event => {
+    allReplies.forEach((event) => {
       const { parentId } = getThreadPointers(event);
       const node = nodesMap.get(event.id)!;
 
@@ -196,7 +194,7 @@ export const ThreadPage = () => {
     // Sort all children by date
     const sortNodes = (nodes: ThreadNode[]) => {
       nodes.sort((a, b) => (a.event.created_at || 0) - (b.event.created_at || 0));
-      nodes.forEach(n => sortNodes(n.children));
+      nodes.forEach((n) => sortNodes(n.children));
     };
     sortNodes(rootNodes);
 
@@ -273,7 +271,7 @@ export const ThreadPage = () => {
 
     const loadReplies = async (rootId: string, rootAuthor: string) => {
       setLoadingReplies(true);
-      await new Promise(resolve => setTimeout(resolve, 50));
+      await new Promise((resolve) => setTimeout(resolve, 50));
 
       const replyFilter: NDKFilter = {
         kinds: [1],
@@ -299,7 +297,7 @@ export const ThreadPage = () => {
         for (const reply of currentBuffer) {
           if (!repliesRef.current.has(reply.id) && !isBlockedUser(reply.pubkey)) {
             repliesRef.current.set(reply.id, reply);
-            reply.author.fetchProfile().catch(() => { });
+            reply.author.fetchProfile().catch(() => {});
             newReplies.push(reply);
           }
         }
@@ -371,7 +369,7 @@ export const ThreadPage = () => {
         // 2. Immediately show the target event to the user.
         // Highlight by the resolved HEX id — the URL param may be bech32
         // (note1/nevent1), which would never match node.event.id.
-        currentEvent.author.fetchProfile().catch(() => { });
+        currentEvent.author.fetchProfile().catch(() => {});
         setRootEvent(currentEvent);
         setHighlightedEventId(currentEvent.id);
         setLoading(false);
@@ -383,7 +381,7 @@ export const ThreadPage = () => {
         // We do this in a separate promise so it doesn't block the initial render
         (async () => {
           let absoluteRoot = currentEvent;
-          let visitedIds = new Set([currentEvent.id]);
+          const visitedIds = new Set([currentEvent.id]);
           let climbed = false;
 
           while (true) {
@@ -407,12 +405,12 @@ export const ThreadPage = () => {
             climbed = true;
 
             // If we found a note with no e-tags, it's the true root
-            if (parent.tags.filter(t => t[0] === 'e').length === 0) break;
+            if (parent.tags.filter((t) => t[0] === 'e').length === 0) break;
           }
 
           if (climbed && !cancelled) {
             console.log(`[Thread] Found absolute root: ${absoluteRoot.id}`);
-            absoluteRoot.author.fetchProfile().catch(() => { });
+            absoluteRoot.author.fetchProfile().catch(() => {});
             setRootEvent(absoluteRoot);
             // Re-fetch replies for the new root
             stopReplySubs();
@@ -421,7 +419,6 @@ export const ThreadPage = () => {
             loadReplies(absoluteRoot.id, absoluteRoot.pubkey);
           }
         })();
-
       } catch (err) {
         if (!cancelled) {
           console.error('Thread load failed:', err);
@@ -436,7 +433,7 @@ export const ThreadPage = () => {
       setTimeout(() => reject(new Error('Fetch timeout')), 20000)
     );
 
-    Promise.race([loadThreadWithResilience(), timeoutPromise]).catch(err => {
+    Promise.race([loadThreadWithResilience(), timeoutPromise]).catch((err) => {
       if (!cancelled) {
         console.error('Thread race failed:', err);
         setError(err instanceof Error ? err.message : 'Failed to load thread');
@@ -511,7 +508,8 @@ export const ThreadPage = () => {
 
           {!loading && error && (
             <div style={{ padding: '20px', color: '#ff4444' }}>
-              Error: {error === 'Fetch timeout' ? 'Request timed out. Please try refreshing.' : error}
+              Error:{' '}
+              {error === 'Fetch timeout' ? 'Request timed out. Please try refreshing.' : error}
             </div>
           )}
 
@@ -532,7 +530,14 @@ export const ThreadPage = () => {
                   <div className="thread-replies-header">Replies</div>
                   {renderThread(threadTree)}
                   {loadingReplies && (
-                    <div style={{ padding: '15px', color: '#888', fontStyle: 'italic', fontSize: '9pt' }}>
+                    <div
+                      style={{
+                        padding: '15px',
+                        color: '#888',
+                        fontStyle: 'italic',
+                        fontSize: '9pt',
+                      }}
+                    >
                       More replies loading...
                     </div>
                   )}
@@ -540,7 +545,9 @@ export const ThreadPage = () => {
               )}
 
               {threadTree.length === 0 && !loadingReplies && (
-                <div style={{ padding: '15px', color: '#888', fontStyle: 'italic', fontSize: '9pt' }}>
+                <div
+                  style={{ padding: '15px', color: '#888', fontStyle: 'italic', fontSize: '9pt' }}
+                >
                   No replies yet.
                 </div>
               )}

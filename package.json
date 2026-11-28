@@ -10,7 +10,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "preview": "vite preview",
-    "test": "node --test --test-force-exit --test-timeout=20000 test/"
+    "test": "node --test --test-force-exit --test-timeout=20000 'test/**/*.test.ts'",
+    "test:ci": "node scripts/test-ci.mjs"
   },
   "dependencies": {
     "@noble/hashes": "^1.8.0",

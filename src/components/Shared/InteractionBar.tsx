@@ -164,7 +164,7 @@ export const InteractionBar: React.FC<InteractionBarProps> = ({
 
         // Extract mentions from the quote text itself
         const mentionedPubkeys = extractMentions(quoteText);
-        const mentionTags = mentionedPubkeys.map(pk => ['p', pk]);
+        const mentionTags = mentionedPubkeys.map((pk) => ['p', pk]);
 
         quote.tags = [
           ['e', event.id, '', 'mention'],
@@ -268,7 +268,7 @@ export const InteractionBar: React.FC<InteractionBarProps> = ({
         const nevent = nip19.neventEncode({
           id: event.id,
           author: event.pubkey,
-          relays: activeRelays.slice(0, 3) // Add first 3 active relays as hints
+          relays: activeRelays.slice(0, 3), // Add first 3 active relays as hints
         });
 
         const shareUrl = `${window.location.origin}/thread/${nevent}`;

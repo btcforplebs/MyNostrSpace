@@ -64,6 +64,7 @@ const FeedItemInner: React.FC<FeedItemProps> = ({ event, hideThreadButton = fals
       const trimmed = event.content.trim();
       if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
         try {
+          // eslint-disable-next-line no-control-regex -- control characters are exactly what is stripped here
           const sanitized = trimmed.replace(/[\x00-\x1F\x7F]/g, (char) => {
             if (char === '\n' || char === '\t') return char;
             return '';

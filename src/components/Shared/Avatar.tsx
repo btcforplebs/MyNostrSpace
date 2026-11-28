@@ -37,8 +37,8 @@ export const Avatar: React.FC<AvatarProps> = ({
   const [imgError, setImgError] = useState(false);
 
   // Memoize the fallback color to avoid recalculating on every render
-  const bgColor = useMemo(() => pubkey ? hashToColor(pubkey) : '#888', [pubkey]);
-  const initials = useMemo(() => pubkey ? getInitials(pubkey) : '??', [pubkey]);
+  const bgColor = useMemo(() => (pubkey ? hashToColor(pubkey) : '#888'), [pubkey]);
+  const initials = useMemo(() => (pubkey ? getInitials(pubkey) : '??'), [pubkey]);
 
   // Use native browser lazy loading for the image
   const showFallback = !src || imgError;

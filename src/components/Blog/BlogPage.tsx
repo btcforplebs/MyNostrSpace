@@ -102,7 +102,9 @@ export const BlogPage: React.FC = () => {
               <div className="author-pic">
                 <Link to={`/p/${pubkey}`}>
                   <img
-                    src={author?.image || author?.picture || `https://robohash.org/${pubkey}?set=set4`}
+                    src={
+                      author?.image || author?.picture || `https://robohash.org/${pubkey}?set=set4`
+                    }
                     alt={author?.name}
                   />
                 </Link>

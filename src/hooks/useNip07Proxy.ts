@@ -64,11 +64,7 @@ export const useNip07Proxy = (
             break;
           case 'nip07.nip04.encrypt':
             if (!window.nostr.nip04?.encrypt) throw new Error('nip04.encrypt not supported');
-            if (
-              !confirm(
-                `"${allowedOrigin}" wants to encrypt a message with your key. Allow?`
-              )
-            ) {
+            if (!confirm(`"${allowedOrigin}" wants to encrypt a message with your key. Allow?`)) {
               throw new Error('User denied nip04.encrypt');
             }
             result = await window.nostr.nip04.encrypt(payload.pubkey, payload.plaintext);

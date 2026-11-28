@@ -12,9 +12,12 @@ npm run lint          # eslint .
 npm run format        # prettier --write .
 npm run format:check  # prettier --check .
 npm run preview       # preview a production build locally
+npm test              # node --test test/ (Node 22.18+ runs the .ts tests directly; no build step)
 ```
 
-There is no test suite/script in this repo.
+Tests live in `test/` and cover the pure Nostr helpers in `src/utils/` (list-safety rules for kind 3/10000/10002/10050 writes, kind 0 serialization). Keep tested utils free of NDK/React imports and import siblings with an explicit `.ts` extension so `node --test` can load them.
+
+Own-list writes (kind 3 / 10000 / 10002 / 10050) must go through `writeSafeList` (`src/utils/safeListWrite.ts`), never a bare `NDKEvent.publish()`: a replaceable list replaces the whole list, and a stale or missing base wipes it.
 
 Docker: `docker-compose up --build -d` serves the production build via `server.js` on port 6767 (multi-stage `Dockerfile`, `nginx.conf` for SPA routing/CSP).
 

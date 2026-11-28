@@ -61,7 +61,17 @@ const EditProfilePage = () => {
   }, [basicProfile]);
 
   const handleSave = async () => {
-    await Promise.all([publishBasic(basicFormData), publishExt(extFormData)]);
+    // Never save a form that hasn't loaded: an empty form would replace the real profile. publishBasic also
+    // re-reads the profile from the relays and refuses when one exists that the form wasn't loaded from.
+    if (basicLoading) {
+      alert('Your profile is still loading. Nothing was saved; try again in a moment.');
+      return;
+    }
+    const [basicSaved] = await Promise.all([
+      publishBasic(basicFormData, basicProfile),
+      publishExt(extFormData),
+    ]);
+    if (!basicSaved) return;
     alert('All changes saved!');
     navigate(`/p/${user?.pubkey}`);
   };

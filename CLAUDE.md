@@ -21,6 +21,8 @@ Relays: every relay set lives in `src/config/relays.json` (read by `src/utils/re
 
 Requests (`src/lib/requests/`): profile lookups go through `wantProfiles`/profileCache (one batched kind 0 REQ, 50 ms window, ≤200 authors); author lists over 250 split into several filters of one REQ (`authorFilters`); several one-shot filters go out as one REQ and come back split (`splitByFilter`); the feed and media lists cap at 500 (`capNotes` for live joins, `capOlder` for load-more); one shared mute-list read (`muteStore`); profile stats use NIP-45 COUNT (`countOn`) before counting events. A subscription opened outside an effect is wrapped in `track()` from `useSubscriptionScope`; `test/subscriptions.test.ts` fails on any `ndk.subscribe` that is never stopped.
 
+Account + verification (`src/lib/account/`, `src/lib/verify/`): account data in localStorage goes under `mns:<pubkey>:` (`accountKey`) and `forgetAccount` wipes it at sign-out; other tabs reload on `onSignedOutElsewhere`. The account's kinds 0/3/10002/10006 are asked once at startup (`accountEvents`) and shared; the follow list gets 3 s, then `withLateRetry` reopens the feeds when it lands. Every relay event passes `verifyRelayEvent` (id recomputed + sig, wasm when loaded, repeats known by id+sig) in front of `ndk.subManager.dispatchEvent` — NDK's own check never compares the id.
+
 Own-list writes (kind 3 / 10000 / 10002 / 10050) must go through `writeSafeList` (`src/utils/safeListWrite.ts`), never a bare `NDKEvent.publish()`: a replaceable list replaces the whole list, and a stale or missing base wipes it.
 
 Docker: `docker-compose up --build -d` serves the production build via `server.js` on port 6767 (multi-stage `Dockerfile`, `nginx.conf` for SPA routing/CSP).

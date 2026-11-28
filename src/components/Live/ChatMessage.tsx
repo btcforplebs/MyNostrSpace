@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { NDKEvent } from '@nostr-dev-kit/ndk';
 import { useProfile } from '../../hooks/useProfile';
 import { useMemo } from 'react';
+import { readReceipt } from '../../lib/zaps/zaps';
 
 interface ChatMessageProps {
   msg: NDKEvent;
@@ -12,45 +13,11 @@ export const ChatMessage = ({ msg }: ChatMessageProps) => {
   const zapperInfo = useMemo(() => {
     if (msg.kind !== 9735) return null;
 
-    try {
-      // 1. Try to get amount from the zap receipt's own tags (sometimes relays add it)
-      const receiptAmountTag = msg.getMatchingTags('amount')[0]?.[1];
-      let amount = receiptAmountTag ? parseInt(receiptAmountTag) / 1000 : 0;
-
-      const description = msg.getMatchingTags('description')[0]?.[1];
-      if (!description) {
-        return {
-          pubkey: msg.pubkey, // Fallback to event pubkey if no request found
-          amount: amount,
-          content: '',
-        };
-      }
-
-      // Sanitize JSON to remove invalid control characters
-      const sanitized = description.replace(/[\x00-\x1F\x7F]/g, (char) => {
-        if (char === '\n' || char === '\t') return char;
-        return '';
-      });
-      const zapRequest = new NDKEvent(msg.ndk, JSON.parse(sanitized));
-
-      // 2. If amount is still 0, try the zap request's amount tag
-      if (amount === 0) {
-        const amountTag = zapRequest.getMatchingTags('amount')[0]?.[1];
-        amount = amountTag ? parseInt(amountTag) / 1000 : 0;
-      }
-
-      const content = zapRequest.content;
-      const zapperPubkey = zapRequest.pubkey;
-
-      return {
-        pubkey: zapperPubkey,
-        amount,
-        content,
-      };
-    } catch (e) {
-      console.error('Failed to parse zap receipt', e);
-      return null;
-    }
+    // Only a receipt that holds up (lib/zaps readReceipt): who zapped is the signed zap request's author, and the
+    // amount is the invoice's. A receipt's own "amount" tag, or the request's, was trusted before.
+    const zap = readReceipt(msg.rawEvent());
+    if (!zap) return { pubkey: msg.pubkey, amount: 0, content: '' };
+    return { pubkey: zap.sender, amount: zap.msats / 1000, content: zap.comment };
   }, [msg]);
 
   const displayPubkey = zapperInfo ? zapperInfo.pubkey : msg.pubkey;

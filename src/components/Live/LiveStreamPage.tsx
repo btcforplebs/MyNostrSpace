@@ -9,6 +9,7 @@ import { ChatMessage } from './ChatMessage';
 import { APP_RELAYS } from '../../utils/relay';
 import { publishWithDiscovery } from '../../utils/publishWithDiscovery';
 import './LiveStreamPage.css';
+import { requestZapInvoice } from '../../lib/zaps/requestZap';
 
 const CONNECTION_TIMEOUT = 10000;
 
@@ -251,65 +252,26 @@ export const LiveStreamPage = () => {
 
       // Use existing streamerProfile if we have it, otherwise fetch
       const profile = streamerProfile || (await streamer.fetchProfile());
-      const lud16 = profile?.lud16 || profile?.lud06;
-
-      if (!lud16) {
-        alert("This user hasn't set up a Lightning address (lud16).");
-        return;
-      }
-
-      // Manual LNURL-Zap Flow
-      let lnurl = '';
-      if (lud16.includes('@')) {
-        const [name, domain] = lud16.split('@');
-        lnurl = `https://${domain}/.well-known/lnurlp/${name}`;
-      } else {
-        lnurl = lud16;
-      }
-
-      const lnurlRes = await fetch(lnurl);
-      const lnurlData = await lnurlRes.json();
-      const callback = lnurlData.callback;
-
-      if (!callback) {
-        throw new Error('No callback found in LNURL data');
-      }
-
-      // Create Zap Request (Kind 9734)
-      const zapRequest = new NDKEvent(ndk);
-      zapRequest.kind = 9734;
-      zapRequest.content = 'Zap from MyNostrSpace';
-
       const streamDTag = streamEvent.getMatchingTags('d')[0]?.[1] || dTag;
-      const zapRelays = [...ndk.pool.relays.keys()];
-      if (!zapRelays.includes(APP_RELAYS.LIVE_HINT)) {
-        zapRelays.push(APP_RELAYS.LIVE_HINT);
-      }
+      const zapRelays = [APP_RELAYS.LIVE_HINT, ...ndk.pool.connectedRelays().map((r) => r.url)];
 
-      zapRequest.tags = [
-        ['relays', ...zapRelays],
-        ['amount', amountInMSats.toString()],
-        ['lnurl', lud16],
-        ['p', hostPubkey],
-        ['e', streamEvent.id],
-        ['a', `30311:${streamEvent.pubkey}:${streamDTag}`, APP_RELAYS.LIVE_HINT],
-        ['client', 'MyNostrSpace'],
-      ];
-
-      await zapRequest.sign();
+      // Every step checked (lib/zaps): the address takes zaps and this amount, and the invoice is for exactly
+      // this amount and commits to this zap request.
+      const { pr, zapRequest } = await requestZapInvoice(ndk, {
+        recipient: hostPubkey,
+        profile: profile ?? undefined,
+        amountSats: amountInMSats / 1000,
+        eventId: streamEvent.id,
+        aTag: `30311:${streamEvent.pubkey}:${streamDTag}`,
+        kind: 30311,
+        comment: 'Zap from MyNostrSpace',
+        relays: zapRelays,
+      });
 
       // Explicitly publish the zap request so other platforms see it immediately
       await publishWithDiscovery(ndk, zapRequest, hostPubkey);
 
-      const zapRequestJson = JSON.stringify(zapRequest.rawEvent());
-
-      const cbUrl = new URL(callback);
-      cbUrl.searchParams.append('amount', amountInMSats.toString());
-      cbUrl.searchParams.append('nostr', zapRequestJson);
-      cbUrl.searchParams.append('lnurl', lud16);
-
-      const invoiceRes = await fetch(cbUrl.toString());
-      const invoiceData = await invoiceRes.json();
+      const invoiceData = { pr, reason: undefined as string | undefined };
 
       if (invoiceData.pr) {
         setZapInvoice(invoiceData.pr);

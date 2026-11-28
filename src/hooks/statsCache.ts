@@ -2,6 +2,7 @@ import type NDK from '@nostr-dev-kit/ndk';
 import type { NDKFilter } from '@nostr-dev-kit/ndk';
 import { NDKRelaySet } from '@nostr-dev-kit/ndk';
 import { APP_RELAYS } from '../utils/relay';
+import { readReceipt } from '../lib/zaps/zaps';
 import { pruneIdle, touchIdle } from '../lib/requests/idleCache';
 
 /** At most this many interaction events per batch of notes. */
@@ -158,7 +159,9 @@ async function processBatch(
       } else if (e.kind === 1) {
         stats.comments++;
       } else if (e.kind === 9735) {
-        stats.zaps++;
+        // Only a receipt that holds up (lib/zaps readReceipt): a signed zap request for this note, an invoice for
+        // the amount it asked, committing to it. Anyone can publish a 9735.
+        if (readReceipt(e.rawEvent(), { eventId: targetId })) stats.zaps++;
       }
     });
   });

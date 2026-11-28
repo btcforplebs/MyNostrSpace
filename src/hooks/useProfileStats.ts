@@ -4,6 +4,22 @@ import NDK from '@nostr-dev-kit/ndk';
 import { filterRelays, APP_RELAYS } from '../utils/relay';
 import { countOn } from '../lib/requests/count';
 import { useSubscriptionScope } from './useSubscriptionScope';
+import { payEndpoint, readReceipt, walletPubkeyOf } from '../lib/zaps/zaps';
+
+/** The key the user's own Lightning address signs zap receipts with (null when unknown within 3 s). */
+async function walletPubkeyFor(ndk: NDK, pubkey: string): Promise<string | null> {
+    const endpoint = payEndpoint(ndk.getUser({ pubkey }).profile ?? {});
+    if (!endpoint) return null;
+    try {
+        const ctl = new AbortController();
+        const t = setTimeout(() => ctl.abort(), 3000);
+        const data = await (await fetch(endpoint.url, { signal: ctl.signal })).json();
+        clearTimeout(t);
+        return walletPubkeyOf(data);
+    } catch {
+        return null;
+    }
+}
 
 /** At most this many events are downloaded to count one stat when COUNT isn't available. */
 export const STATS_EVENT_LIMIT = 2000;
@@ -81,6 +97,8 @@ export function useProfileStats(
             if (postCount !== null) currentPosts = postCount;
             if (followerCount !== null || postCount !== null) scheduleUpdate();
 
+            // Before any subscription opens: an event that arrives before its listener is attached is lost.
+            const walletPubkey = await walletPubkeyFor(ndk, user.pubkey);
             const noSub = { on: () => {} };
             const antiprimalOnly = NDKRelaySet.fromRelayUrls(APP_RELAYS.FOLLOWER_COUNT, ndk);
             const followersSub =
@@ -126,31 +144,15 @@ export function useProfileStats(
                 }
             });
 
+            // Zaps: summed from receipts that hold up (lib/zaps readReceipt), the amount read from the invoice.
+            // A receipt's own "amount" tag was trusted before: anyone can publish a 9735 saying any amount. Only
+            // receipts signed by the user's own wallet count, when that wallet's key is known.
             zapsSub.on('event', (ev: NDKEvent) => {
                 if (uniqueZapIds.has(ev.id)) return;
                 uniqueZapIds.add(ev.id);
-
-                let amt = 0;
-                const amountTag = ev.tags.find((t) => t[0] === 'amount');
-                if (amountTag) {
-                    amt = parseInt(amountTag[1]) / 1000;
-                } else {
-                    const bolt11 = ev.tags.find((t) => t[0] === 'bolt11')?.[1];
-                    if (bolt11) {
-                        const match = bolt11.match(/lnbc(\d+)([pnum])1/);
-                        if (match) {
-                            let val = parseInt(match[1]);
-                            const multiplier = match[2];
-                            if (multiplier === 'm') val *= 100000;
-                            else if (multiplier === 'u') val *= 100;
-                            else if (multiplier === 'n') val *= 0.1;
-                            else if (multiplier === 'p') val *= 0.0001;
-                            amt = val;
-                        }
-                    }
-                }
-                if (amt > 0) {
-                    currentZaps = Math.floor(currentZaps + amt);
+                const zap = readReceipt(ev.rawEvent(), { recipient: user.pubkey, walletPubkey: walletPubkey ?? undefined });
+                if (zap) {
+                    currentZaps = Math.floor(currentZaps + zap.msats / 1000);
                     scheduleUpdate();
                 }
             });

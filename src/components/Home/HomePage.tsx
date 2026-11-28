@@ -321,7 +321,7 @@ const HomePage = () => {
       <BlogEditor
         isOpen={isBlogModalOpen}
         onClose={() => setIsBlogModalOpen(false)}
-        onPostComplete={() => { }}
+        onPostComplete={() => {}}
       />
     </div>
   );

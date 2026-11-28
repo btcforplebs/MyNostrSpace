@@ -73,7 +73,10 @@ export const CommentWall = ({ pubkey }: CommentWallProps) => {
         // One REQ per relay with both filters, split back by filter for the per-filter cursors below. Paging, so
         // NDK's full wait (an early answer would leave a gap before the next `until`).
         const both = await ndk.fetchEvents([mentionFilter, authorFilter]);
-        const [mentionsArr, postsArr] = splitByFilter(both, [mentionFilter, authorFilter] as Filter[]);
+        const [mentionsArr, postsArr] = splitByFilter(both, [
+          mentionFilter,
+          authorFilter,
+        ] as Filter[]);
 
         // Combine arrays
         const eventsArray = [...mentionsArr, ...postsArr];
@@ -139,7 +142,7 @@ export const CommentWall = ({ pubkey }: CommentWallProps) => {
             .then(() => {
               // force update? - usually handled by store
             })
-            .catch(() => { });
+            .catch(() => {});
         });
       } catch (err) {
         console.error('Failed to fetch comments:', err);

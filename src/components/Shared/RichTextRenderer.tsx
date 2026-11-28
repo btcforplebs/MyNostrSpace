@@ -178,9 +178,7 @@ const LazyYouTube: React.FC<{ videoId: string; style?: React.CSSProperties }> = 
           justifyContent: 'center',
         }}
       >
-        {!isLoaded && (
-          <div style={{ color: '#999', fontSize: '14px' }}>Loading video...</div>
-        )}
+        {!isLoaded && <div style={{ color: '#999', fontSize: '14px' }}>Loading video...</div>}
         {isLoaded && (
           <iframe
             width="100%"

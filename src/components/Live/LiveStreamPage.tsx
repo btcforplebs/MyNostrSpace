@@ -144,7 +144,7 @@ export const LiveStreamPage = () => {
           if (!ndk.pool.relays.has(relayUrl)) {
             const relay = ndk.addExplicitRelay(relayUrl);
             if (relay && typeof relay.connect === 'function') {
-              relayPromises.push(relay.connect().catch(() => { }));
+              relayPromises.push(relay.connect().catch(() => {}));
             }
           }
         } catch {

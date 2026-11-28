@@ -893,7 +893,7 @@
     text-align: left;
   }
 
-  .user-pic-box .home-box-body>a {
+  .user-pic-box .home-box-body > a {
     grid-column: 1;
     grid-row: 1 / 3;
     align-self: start;
@@ -914,7 +914,7 @@
     padding: 0;
   }
 
-  .user-pic-box .profile-stats-clickable>div {
+  .user-pic-box .profile-stats-clickable > div {
     gap: 1px !important;
   }
 
@@ -1201,7 +1201,7 @@
 }
 
 .reply-child:not(.no-parent):before {
-  content: "";
+  content: '';
   position: absolute;
   left: -15px;
   top: -20px;
@@ -1211,7 +1211,7 @@
 }
 
 .reply-child:not(.no-parent):after {
-  content: "↳";
+  content: '↳';
   position: absolute;
   left: -20px;
   top: 10px;

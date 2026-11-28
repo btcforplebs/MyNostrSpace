@@ -58,9 +58,7 @@ export const useRelationshipStatus = (
 
         // Have we muted the target? (Kind 10000)
         if (muteEvent) {
-          const mutedPubkeys = muteEvent.tags
-            .filter((tag) => tag[0] === 'p')
-            .map((tag) => tag[1]);
+          const mutedPubkeys = muteEvent.tags.filter((tag) => tag[0] === 'p').map((tag) => tag[1]);
           if (mutedPubkeys.includes(targetPubkey)) {
             setStatus('is blocked');
             setLoading(false);

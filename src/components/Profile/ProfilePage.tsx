@@ -55,7 +55,11 @@ const ProfilePage = () => {
     }
   }
 
-  const { stats, loadingStats, fetchStats } = useProfileStats(ndk, { pubkey: hexPubkey || '' }, blockedSet);
+  const { stats, loadingStats, fetchStats } = useProfileStats(
+    ndk,
+    { pubkey: hexPubkey || '' },
+    blockedSet
+  );
 
   // Tab State
   const [activeTab, setActiveTab] = useState('home');
@@ -76,18 +80,24 @@ const ProfilePage = () => {
       const filters: NDKFilter[] = [
         { kinds: [1], authors: [hexPubkey], limit: 20 },
         { kinds: [1, 1063], authors: [hexPubkey], limit: 20 },
-        { kinds: [30023 as number], authors: [hexPubkey], '#t': ['recipe', 'zapcooking', 'nostrcooking'], limit: 1 },
+        {
+          kinds: [30023 as number],
+          authors: [hexPubkey],
+          '#t': ['recipe', 'zapcooking', 'nostrcooking'],
+          limit: 1,
+        },
         { kinds: [30311 as number], authors: [hexPubkey], limit: 1 },
         { kinds: [30023 as number], authors: [hexPubkey], limit: 10 },
       ];
-      if (user?.pubkey) filters.push({ kinds: [30009 as number], authors: [user.pubkey], limit: 1 });
+      if (user?.pubkey)
+        filters.push({ kinds: [30009 as number], authors: [user.pubkey], limit: 1 });
       const all = await fetchEventsSettled(ndk, filters);
-      const [photosCheck, videosCheck, recipesCheck, streamsCheck, blogCheck, myBadges] = splitByFilter(
-        all,
-        filters as Filter[]
-      );
+      const [photosCheck, videosCheck, recipesCheck, streamsCheck, blogCheck, myBadges] =
+        splitByFilter(all, filters as Filter[]);
 
-      const hasP = photosCheck.some((e) => e.content.match(/https?:\/\/[^\s]+\.(jpg|jpeg|png|webp|gif)/i));
+      const hasP = photosCheck.some((e) =>
+        e.content.match(/https?:\/\/[^\s]+\.(jpg|jpeg|png|webp|gif)/i)
+      );
       setHasPhotos(hasP);
 
       const hasV = videosCheck.some(
@@ -100,7 +110,9 @@ const ProfilePage = () => {
 
       const hasB = blogCheck.some((e) => {
         const tags = e.tags.map((t) => t[1]);
-        return !tags.includes('recipe') && !tags.includes('zapcooking') && !tags.includes('nostrcooking');
+        return (
+          !tags.includes('recipe') && !tags.includes('zapcooking') && !tags.includes('nostrcooking')
+        );
       });
       setHasBlog(hasB);
 
@@ -145,8 +157,11 @@ const ProfilePage = () => {
     );
   }
 
-  const displayName = profile?.name || profile?.displayName || (hexPubkey ? `${hexPubkey.slice(0, 8)}...` : 'User');
-  const displayAbout = profile?.about || (profileLoading ? 'Loading info...' : 'Currently building my brand new NostrSpace page.');
+  const displayName =
+    profile?.name || profile?.displayName || (hexPubkey ? `${hexPubkey.slice(0, 8)}...` : 'User');
+  const displayAbout =
+    profile?.about ||
+    (profileLoading ? 'Loading info...' : 'Currently building my brand new NostrSpace page.');
 
   const tabs = [
     { id: 'home', label: 'Home', visible: true },
@@ -180,14 +195,34 @@ const ProfilePage = () => {
         {/* Left Column */}
         <div className="left-column">
           <div className="profile-pic-box">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '10px', flexWrap: 'wrap' }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'baseline',
+                gap: '10px',
+                flexWrap: 'wrap',
+              }}
+            >
               <h1 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 {displayName}
-                {profile?.nip05 && <span title={profile.nip05} style={{ color: '#0099ff', fontSize: '0.6em', verticalAlign: 'middle' }}>✓</span>}
+                {profile?.nip05 && (
+                  <span
+                    title={profile.nip05}
+                    style={{ color: '#0099ff', fontSize: '0.6em', verticalAlign: 'middle' }}
+                  >
+                    ✓
+                  </span>
+                )}
               </h1>
               <div style={{ display: 'flex', gap: '8px' }}>
                 {user?.pubkey === hexPubkey && (
-                  <Link to="/edit-profile" style={{ fontSize: '8pt', textDecoration: 'none', color: '#003399' }}>[ Edit Profile ]</Link>
+                  <Link
+                    to="/edit-profile"
+                    style={{ fontSize: '8pt', textDecoration: 'none', color: '#003399' }}
+                  >
+                    [ Edit Profile ]
+                  </Link>
                 )}
               </div>
             </div>
@@ -202,24 +237,50 @@ const ProfilePage = () => {
                   style={{ cursor: 'pointer', width: '170px' }}
                 />
               ) : (
-                <div className="profile-pic" style={{ background: '#eee', display: 'flex', alignItems: 'center', justifyItems: 'center', width: '170px', height: '170px' }}>?</div>
+                <div
+                  className="profile-pic"
+                  style={{
+                    background: '#eee',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyItems: 'center',
+                    width: '170px',
+                    height: '170px',
+                  }}
+                >
+                  ?
+                </div>
               )}
 
               <div className="profile-text-details">
                 <div className="personal-text" style={{ fontSize: '8pt' }}>
                   <RichTextRenderer content={extendedProfile?.headline || '...'} />
                   <p>{extendedProfile?.gender}</p>
-                  <p>{[extendedProfile?.city, extendedProfile?.region, extendedProfile?.country].filter(Boolean).join(', ')}</p>
+                  <p>
+                    {[extendedProfile?.city, extendedProfile?.region, extendedProfile?.country]
+                      .filter(Boolean)
+                      .join(', ')}
+                  </p>
                 </div>
                 {profile?.nip05 && (
-                  <div className="nip05" style={{ fontSize: '8pt', color: '#666', fontWeight: 'bold' }}>{profile.nip05}</div>
+                  <div
+                    className="nip05"
+                    style={{ fontSize: '8pt', color: '#666', fontWeight: 'bold' }}
+                  >
+                    {profile.nip05}
+                  </div>
                 )}
                 <div className="last-login" style={{ fontSize: '8pt', margin: '10px 0' }}>
                   Last Login: {new Date().toLocaleDateString()}
                 </div>
                 <div
                   className="user-stats-clickable"
-                  style={{ fontSize: '8pt', marginTop: '5px', cursor: 'pointer', fontWeight: 'bold' }}
+                  style={{
+                    fontSize: '8pt',
+                    marginTop: '5px',
+                    cursor: 'pointer',
+                    fontWeight: 'bold',
+                  }}
                   onClick={fetchStats}
                   title="Click to load stats"
                 >
@@ -248,20 +309,37 @@ const ProfilePage = () => {
             <h3 className="section-header">My Apps</h3>
             <div className="profile-box-body">
               <ul className="my-apps-list">
-                <li className="app-item" onClick={() => navigate('/blogs')}><span className="app-icon">✍️</span> Blogs</li>
-                <li className="app-item" onClick={() => navigate('/videos')}><span className="app-icon">🎥</span> Videos</li>
-                <li className="app-item" onClick={() => navigate('/music')}><span className="app-icon">🎵</span> Music</li>
-                <li className="app-item" onClick={() => navigate('/recipes')}><span className="app-icon">🍳</span> Recipes</li>
-                <li className="app-item" onClick={() => navigate('/livestreams')}><span className="app-icon">📺</span> Live</li>
-                <li className="app-item" onClick={() => navigate('/badges')}><span className="app-icon">🏆</span> Badges</li>
-                <li className="app-item" onClick={() => navigate('/marketplace')}><span className="app-icon">🛒</span> Shop</li>
-                <li className="app-item" onClick={() => navigate('/photos')}><span className="app-icon">🖼️</span> Photos</li>
+                <li className="app-item" onClick={() => navigate('/blogs')}>
+                  <span className="app-icon">✍️</span> Blogs
+                </li>
+                <li className="app-item" onClick={() => navigate('/videos')}>
+                  <span className="app-icon">🎥</span> Videos
+                </li>
+                <li className="app-item" onClick={() => navigate('/music')}>
+                  <span className="app-icon">🎵</span> Music
+                </li>
+                <li className="app-item" onClick={() => navigate('/recipes')}>
+                  <span className="app-icon">🍳</span> Recipes
+                </li>
+                <li className="app-item" onClick={() => navigate('/livestreams')}>
+                  <span className="app-icon">📺</span> Live
+                </li>
+                <li className="app-item" onClick={() => navigate('/badges')}>
+                  <span className="app-icon">🏆</span> Badges
+                </li>
+                <li className="app-item" onClick={() => navigate('/marketplace')}>
+                  <span className="app-icon">🛒</span> Shop
+                </li>
+                <li className="app-item" onClick={() => navigate('/photos')}>
+                  <span className="app-icon">🖼️</span> Photos
+                </li>
               </ul>
             </div>
           </div>
 
           <div className="url-box">
-            <b>MyNostrSpace URL:</b><br />
+            <b>MyNostrSpace URL:</b>
+            <br />
             http://mynostrspace.com/p/{npub || hexPubkey}
           </div>
 
@@ -271,15 +349,21 @@ const ProfilePage = () => {
               <tbody>
                 <tr>
                   <td className="label">General</td>
-                  <td><RichTextRenderer content={extendedProfile?.interests?.general || 'N/A'} /></td>
+                  <td>
+                    <RichTextRenderer content={extendedProfile?.interests?.general || 'N/A'} />
+                  </td>
                 </tr>
                 <tr>
                   <td className="label">Music</td>
-                  <td><RichTextRenderer content={extendedProfile?.interests?.music || 'N/A'} /></td>
+                  <td>
+                    <RichTextRenderer content={extendedProfile?.interests?.music || 'N/A'} />
+                  </td>
                 </tr>
                 <tr>
                   <td className="label">Movies</td>
-                  <td><RichTextRenderer content={extendedProfile?.interests?.movies || 'N/A'} /></td>
+                  <td>
+                    <RichTextRenderer content={extendedProfile?.interests?.movies || 'N/A'} />
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -290,18 +374,25 @@ const ProfilePage = () => {
             <ProfileBadges ndk={ndk} pubkey={hexPubkey || ''} userNpub={user?.npub} />
           </div>
 
-          {extendedProfile?.music && (
-            Array.isArray(extendedProfile.music) ? (
+          {extendedProfile?.music &&
+            (Array.isArray(extendedProfile.music) ? (
               <WavlakePlayer tracks={extendedProfile.music} />
             ) : (
               <WavlakePlayer trackUrl={extendedProfile?.music?.url} />
-            )
-          )}
+            ))}
         </div>
 
         {/* Right Column */}
         <div className="right-column">
-          <div className="extended-network" style={{ border: '1px solid black', padding: '10px', marginBottom: '15px', background: '#f5f5f5' }}>
+          <div
+            className="extended-network"
+            style={{
+              border: '1px solid black',
+              padding: '10px',
+              marginBottom: '15px',
+              background: '#f5f5f5',
+            }}
+          >
             <h2 style={{ fontSize: '14pt', margin: 0 }}>
               {displayName} {relationshipStatus || 'is in your extended network'}
             </h2>
@@ -346,7 +437,10 @@ const ProfilePage = () => {
             ))}
           </div>
 
-          <div className="profile-tab-content-container" style={{ border: '1px solid #ccc', borderTop: 'none', background: 'white' }}>
+          <div
+            className="profile-tab-content-container"
+            style={{ border: '1px solid #ccc', borderTop: 'none', background: 'white' }}
+          >
             {activeTab === 'home' && (
               <>
                 <div className="blurbs-section">
@@ -368,31 +462,55 @@ const ProfilePage = () => {
                       top8.map((friend) => (
                         <div key={friend.pubkey} className="friend-slot">
                           <Link to={`/p/${friend.npub || friend.pubkey}`}>
-                            <p className="friend-name">{friend.profile?.displayName || friend.profile?.name || 'Friend'}</p>
+                            <p className="friend-name">
+                              {friend.profile?.displayName || friend.profile?.name || 'Friend'}
+                            </p>
                             <div className="friend-pic-container">
                               {friend.profile?.image ? (
                                 <img
                                   src={friend.profile.image}
                                   alt={friend.profile?.name || 'Friend'}
                                   className="friend-pic"
-                                  style={{ width: '90px', height: '90px', objectFit: 'cover', border: '1px solid white' }}
+                                  style={{
+                                    width: '90px',
+                                    height: '90px',
+                                    objectFit: 'cover',
+                                    border: '1px solid white',
+                                  }}
                                 />
                               ) : (
-                                <div className="friend-pic" style={{ background: '#eee', width: '90px', height: '90px' }}></div>
+                                <div
+                                  className="friend-pic"
+                                  style={{ background: '#eee', width: '90px', height: '90px' }}
+                                ></div>
                               )}
                             </div>
                           </Link>
                         </div>
                       ))
                     )}
-                    {!top8Loading && top8.length < 8 && [...Array(8 - top8.length)].map((_, i) => (
-                      <div key={`empty-${i}`} className="friend-slot empty">
-                        <p className="friend-name" style={{ visibility: 'hidden' }}>Top 8</p>
-                        <div className="friend-pic-placeholder" style={{ width: '90px', height: '90px' }}></div>
-                      </div>
-                    ))}
+                    {!top8Loading &&
+                      top8.length < 8 &&
+                      [...Array(8 - top8.length)].map((_, i) => (
+                        <div key={`empty-${i}`} className="friend-slot empty">
+                          <p className="friend-name" style={{ visibility: 'hidden' }}>
+                            Top 8
+                          </p>
+                          <div
+                            className="friend-pic-placeholder"
+                            style={{ width: '90px', height: '90px' }}
+                          ></div>
+                        </div>
+                      ))}
                   </div>
-                  <div style={{ textAlign: 'right', marginTop: '10px', fontSize: '10pt', fontWeight: 'bold' }}>
+                  <div
+                    style={{
+                      textAlign: 'right',
+                      marginTop: '10px',
+                      fontSize: '10pt',
+                      fontWeight: 'bold',
+                    }}
+                  >
                     View {displayName}'s Friends: <Link to={`/p/${hexPubkey}/friends`}>All</Link>
                   </div>
                 </div>
@@ -459,7 +577,7 @@ const ProfilePage = () => {
         <AwardBadgeModal
           recipientPubkey={hexPubkey}
           onClose={() => setShowAwardModal(false)}
-          onSuccess={() => { }}
+          onSuccess={() => {}}
         />
       )}
     </div>

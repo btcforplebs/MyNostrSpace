@@ -103,7 +103,9 @@ export const MusicPage = () => {
         <div className="home-content mp-content">
           <div className="mp-header-controls">
             <h2 className="mp-section-header">
-              {isSearching ? `Search Results: "${searchTerm}"` : 'Top Music on Wavlake (Last 7 Days)'}
+              {isSearching
+                ? `Search Results: "${searchTerm}"`
+                : 'Top Music on Wavlake (Last 7 Days)'}
             </h2>
             <form onSubmit={handleSearchSubmit} className="mp-search-form">
               <input
@@ -156,14 +158,18 @@ export const MusicPage = () => {
                       alt={`${track.title} Album Art`}
                       className="album-art"
                       onError={(e) => {
-                        (e.target as HTMLImageElement).src = `https://robohash.org/${track.id}.png?set=set4&bgset=bg2&size=150x150`;
+                        (e.target as HTMLImageElement).src =
+                          `https://robohash.org/${track.id}.png?set=set4&bgset=bg2&size=150x150`;
                       }}
                     />
                     {/* Overlay still works for desktop hover */}
-                    <div className="card-overlay" onClick={(e) => {
-                      e.stopPropagation(); // Prevent double trigger
-                      handleTrackSelect(index);
-                    }}>
+                    <div
+                      className="card-overlay"
+                      onClick={(e) => {
+                        e.stopPropagation(); // Prevent double trigger
+                        handleTrackSelect(index);
+                      }}
+                    >
                       <button className="play-overlay-btn">Play</button>
                     </div>
                   </div>

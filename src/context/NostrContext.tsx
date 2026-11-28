@@ -26,6 +26,7 @@ interface NostrContextType {
 
 import { filterRelays, ALL_INITIAL_RELAYS, APP_RELAYS } from '../utils/relay';
 import { attachRelayPlumbing } from '../lib/relays/ndkPlumbing';
+import { attachOutboxLite } from '../lib/requests/outboxLite';
 import { clearAllMessages } from '../services/messageCache';
 
 const NostrContext = createContext<NostrContextType | undefined>(undefined);
@@ -55,6 +56,8 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
     });
     // Connect gate (dead hosts, cool-downs, damus budget), hidden-tab parking, resume, AUTH once per connection.
     attachRelayPlumbing(n);
+    // Outbox lookups ask for kind 10002 only, not every author's 50-100 KB follow list (lib/requests/outboxLite.ts).
+    attachOutboxLite(n);
     return n;
   });
 

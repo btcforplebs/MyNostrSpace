@@ -50,7 +50,16 @@ export function checkedSignature(
     throw new Error(
       'The bunker signed a different event than the one asked for, so it was not used.'
     );
-  const fresh = { ...signed }; // verifyEvent trusts a "verified" flag an object may carry
+  // Its own fields only: verifyEvent trusts a "verified" mark an object carries, and `{ ...event }` would copy it.
+  const fresh = {
+    id: signed.id,
+    pubkey: signed.pubkey,
+    created_at: signed.created_at,
+    kind: signed.kind,
+    tags: signed.tags,
+    content: signed.content,
+    sig: signed.sig,
+  };
   if (!verifyEvent(fresh))
     throw new Error('The bunker returned an event whose signature does not check out.');
   return signed.sig;

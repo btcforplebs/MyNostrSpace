@@ -1,86 +1,79 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import NDK from '@nostr-dev-kit/ndk';
+import { accountEvents, followsIn } from '../lib/account/accountBoot';
+import { accountKey } from '../lib/account/session';
+import { withLateRetry } from '../lib/account/late';
 
+/** How long the feed waits for the follow list before it opens with what it holds. */
+export const FOLLOWS_WAIT_MS = 3000;
+
+/**
+ * The signed-in user's follows (plus themself) for the feeds. Read from the account's shared first ask
+ * (lib/account/accountBoot.ts), with this browser's copy (per account, wiped at sign-out) shown at once. When the
+ * list isn't in within FOLLOWS_WAIT_MS the feed opens with what it holds, and when it lands later `getFollows`
+ * changes identity so the feeds open again with it (it used to stay on the user's own notes for the visit).
+ */
 export function useFollows(ndk: NDK | undefined, user: { pubkey: string } | null) {
-    const followsCacheRef = useRef<string[]>([]);
-    const followsFetchedRef = useRef(false);
+  const followsCacheRef = useRef<string[]>([]);
+  const startedRef = useRef<string | null>(null);
+  const firstRef = useRef<Promise<void> | null>(null);
+  const [version, setVersion] = useState(0);
 
-    const getFollows = useCallback(async () => {
-        if (!ndk || !user) return [];
+  const getFollows = useCallback(async () => {
+    if (!ndk || !user) return [];
+    const withSelf = (list: string[]) =>
+      list.includes(user.pubkey) ? list : [...list, user.pubkey];
+    const storageKey = accountKey(user.pubkey, 'follows');
 
-        // Return in-memory cache immediately if available
-        if (followsCacheRef.current.length > 0) {
-            return followsCacheRef.current;
+    if (startedRef.current !== user.pubkey) {
+      startedRef.current = user.pubkey;
+      followsCacheRef.current = [];
+      // This browser's copy first, so the feed can open at once.
+      try {
+        const held =
+          localStorage.getItem(storageKey) ??
+          localStorage.getItem(`mynostrspace_follows_${user.pubkey}`); // the key earlier versions used
+        const parsed = JSON.parse(held ?? '[]') as string[];
+        if (Array.isArray(parsed) && parsed.length > 0) followsCacheRef.current = parsed;
+      } catch {
+        /* ignore bad cache */
+      }
+      const keep = (list: string[]) => {
+        followsCacheRef.current = withSelf(list);
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(followsCacheRef.current));
+        } catch {
+          /* quota */
         }
+      };
+      const full = accountEvents(ndk, user.pubkey).then((evs) =>
+        followsIn(evs.find((e) => e.kind === 3))
+      );
+      const early = withLateRetry(full, {
+        timeoutMs: FOLLOWS_WAIT_MS,
+        onLate: (list) => {
+          keep(list);
+          setVersion((v) => v + 1); // the feeds read the list again
+        },
+      });
+      if (followsCacheRef.current.length === 0) {
+        // Every caller in this first wait (feed, media, long-form ask at once) waits for the same answer.
+        firstRef.current = early.then((got) => {
+          if (got) keep(got);
+        });
+      } else {
+        // A held copy is shown now; the network answer replaces it when it lands.
+        full.then((list) => {
+          if (list.length) keep(list);
+        });
+      }
+    }
 
-        // Try localStorage cache for instant start while we refresh from network
-        const storageKey = `mynostrspace_follows_${user.pubkey}`;
-        const cached = localStorage.getItem(storageKey);
-        if (cached && !followsFetchedRef.current) {
-            try {
-                const parsed = JSON.parse(cached) as string[];
-                if (parsed.length > 0) {
-                    followsCacheRef.current = parsed;
-                }
-            } catch {
-                /* ignore bad cache */
-            }
-        }
+    if (followsCacheRef.current.length === 0 && firstRef.current) await firstRef.current;
+    if (followsCacheRef.current.length === 0) followsCacheRef.current = [user.pubkey];
+    return followsCacheRef.current;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ndk, user, version]);
 
-        // Start fetching from network if not already started
-        if (!followsFetchedRef.current) {
-            followsFetchedRef.current = true;
-
-            const activeUser = ndk.getUser({ pubkey: user.pubkey });
-            const withTimeout = <T,>(promise: Promise<T>, ms: number, fallback: T): Promise<T> => {
-                return Promise.race([
-                    promise,
-                    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
-                ]);
-            };
-
-            // If we have cached follows, fetch network data in background (don't block)
-            const fetchFromNetwork = async () => {
-                try {
-                    const followedUsersSet = await withTimeout(
-                        activeUser.follows().catch(() => new Set<import('@nostr-dev-kit/ndk').NDKUser>()),
-                        3000,
-                        new Set<import('@nostr-dev-kit/ndk').NDKUser>()
-                    );
-                    const followPubkeys = Array.from(followedUsersSet || new Set()).map((u) => u.pubkey);
-                    if (!followPubkeys.includes(user.pubkey)) followPubkeys.push(user.pubkey);
-                    if (followPubkeys.length > 0) {
-                        followsCacheRef.current = followPubkeys;
-                        localStorage.setItem(storageKey, JSON.stringify(followPubkeys));
-                    }
-                } catch {
-                    if (followsCacheRef.current.length === 0) {
-                        followsCacheRef.current = [user.pubkey];
-                    }
-                }
-            };
-
-            if (followsCacheRef.current.length > 0) {
-                // We have stale data - return it now, refresh in background
-                fetchFromNetwork();
-            } else {
-                // No cache at all - must wait for network
-                await fetchFromNetwork();
-                if (followsCacheRef.current.length === 0) {
-                    followsCacheRef.current = [user.pubkey];
-                }
-            }
-        } else {
-            // If fetch is in progress, wait for it to complete (but not indefinitely)
-            let attempts = 0;
-            while (followsCacheRef.current.length === 0 && attempts < 30) {
-                await new Promise((resolve) => setTimeout(resolve, 100));
-                attempts++;
-            }
-        }
-
-        return followsCacheRef.current;
-    }, [ndk, user]);
-
-    return { getFollows };
+  return { getFollows };
 }

@@ -27,6 +27,10 @@ interface NostrContextType {
 import { filterRelays, ALL_INITIAL_RELAYS, APP_RELAYS } from '../utils/relay';
 import { attachRelayPlumbing } from '../lib/relays/ndkPlumbing';
 import { attachOutboxLite } from '../lib/requests/outboxLite';
+import { forgetAccount, onSignedOutElsewhere } from '../lib/account/session';
+import { accountEvents } from '../lib/account/accountBoot';
+import { installEventVerifier } from '../lib/verify/ndkVerify';
+
 import { clearAllMessages } from '../services/messageCache';
 
 const NostrContext = createContext<NostrContextType | undefined>(undefined);
@@ -58,6 +62,8 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
     attachRelayPlumbing(n);
     // Outbox lookups ask for kind 10002 only, not every author's 50-100 KB follow list (lib/requests/outboxLite.ts).
     attachOutboxLite(n);
+    // Every relay event: id recomputed and signature checked (wasm when loaded), repeats known by id + sig.
+    installEventVerifier(n);
     return n;
   });
 
@@ -148,6 +154,7 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
       const user = await signer.user();
       await user.fetchProfile();
       setUser(user);
+      accountEvents(ndk, user.pubkey);
       localStorage.setItem('mynostrspace_pubkey', user.pubkey);
       // Clear any previous remote signing sessions
       localStorage.removeItem('mynostrspace_semiconnected_bunker');
@@ -196,7 +203,7 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
         }
 
         setUser(user);
-        setUser(user);
+        accountEvents(ndk, user.pubkey);
         localStorage.setItem('mynostrspace_pubkey', user.pubkey);
 
         // Save bunker URI *without* secret for future auto-logins
@@ -224,22 +231,42 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
   );
 
   const logout = useCallback(() => {
+    const pubkey = ndk.activeUser?.pubkey ?? localStorage.getItem('mynostrspace_pubkey');
     ndk.signer = undefined;
     setUser(null);
-    localStorage.removeItem('mynostrspace_pubkey');
-    localStorage.removeItem('mynostrspace_semiconnected_bunker');
-    localStorage.removeItem('mynostrspace_local_key');
-    // Remove the NIP-46 client secret key — otherwise the bunker-authorized
-    // signing session survives logout on this browser.
-    localStorage.removeItem('mynostrspace_nip46_client_key');
-    // Purge decrypted DM plaintext so the next account on this browser can't read it.
-    clearAllMessages().catch((err) => console.error('Failed to clear message cache:', err));
+    // The session keys (removing them is also what tells this app's other tabs to reload), the signer keys incl.
+    // the NIP-46 client secret (else the bunker session survives logout), and every key of the account.
+    forgetAccount(pubkey, localStorage);
+    // Purge decrypted DM plaintext so the next account on this browser can't read it. Another tab still running
+    // may write a key back while it stops: drop them again once the purge is done.
+    clearAllMessages()
+      .catch((err) => console.error('Failed to clear message cache:', err))
+      .finally(() => forgetAccount(pubkey, localStorage));
   }, [ndk]);
+
+  // Signed out (or signed in as someone else) in another tab: this tab drops what it holds and reloads, instead of
+  // writing the old account's data back.
+  useEffect(() => {
+    if (!user?.pubkey) return;
+    return onSignedOutElsewhere(
+      user.pubkey,
+      () => {
+        ndk.signer = undefined;
+        clearAllMessages()
+          .catch(() => {})
+          .finally(() => window.location.reload());
+      },
+      window
+    );
+  }, [ndk, user?.pubkey]);
 
   // Auto-login if previously logged in
   useEffect(() => {
     const savedPubkey = localStorage.getItem('mynostrspace_pubkey');
     const savedBunker = localStorage.getItem('mynostrspace_semiconnected_bunker');
+    // Account first: the account's profile, follows, relays and blocked relays are asked now, in one REQ, while the
+    // extension or bunker is still waking up; the feed and profile screens share that answer.
+    if (savedPubkey) accountEvents(ndk, savedPubkey);
 
     if (savedBunker) {
       // Handle NIP-46 Reconnection

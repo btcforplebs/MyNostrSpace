@@ -381,7 +381,7 @@ export const ThreadPage = () => {
         // We do this in a separate promise so it doesn't block the initial render
         (async () => {
           let absoluteRoot = currentEvent;
-          let visitedIds = new Set([currentEvent.id]);
+          const visitedIds = new Set([currentEvent.id]);
           let climbed = false;
 
           while (true) {

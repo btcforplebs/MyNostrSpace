@@ -27,6 +27,12 @@ export default defineConfig([
     rules: {
       'prettier/prettier': 'error',
       '@typescript-eslint/no-explicit-any': 'warn',
+      // React Compiler advisories (eslint-plugin-react-hooks 7): reported, not failing CI. They flag patterns the
+      // compiler can't optimise (setState in an effect, refs read in render), not bugs; fix them as code is touched.
+      'react-hooks/set-state-in-effect': 'warn',
+      'react-hooks/refs': 'warn',
+      // Fast-refresh hint for development only.
+      'react-refresh/only-export-components': 'warn',
     },
   },
   prettierConfig,

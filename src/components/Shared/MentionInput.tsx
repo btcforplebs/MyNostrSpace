@@ -96,7 +96,7 @@ export const MentionInput: React.FC<MentionInputProps> = ({
             try {
               user.profile = JSON.parse(event.content);
               return user;
-            } catch (e) {
+            } catch {
               return null;
             }
           })

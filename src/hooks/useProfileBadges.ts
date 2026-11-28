@@ -102,7 +102,9 @@ export function useProfileBadges(ndk: NDK | undefined, pubkey: string) {
             if (data.name || data.display_name) {
               issuerMap.set(p.pubkey, data.display_name || data.name);
             }
-          } catch {}
+          } catch {
+            /* a profile whose content isn't JSON: no issuer name */
+          }
         }
 
         const definitionMap = new Map<string, NDKEvent>();

@@ -65,7 +65,21 @@ export const ConversationPage = () => {
     allMessages
   );
 
-  // Validate URL param
+  // Auto-scroll to bottom on new messages
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [conversationMessages]);
+
+  // Mark conversation as read when entering
+  useEffect(() => {
+    if (conversationWith && unreadCount > 0) {
+      markConversationAsRead(conversationWith).catch((err) => {
+        console.error('Failed to mark as read:', err);
+      });
+    }
+  }, [conversationWith, unreadCount]);
+
+  // Validate URL param. After every hook: returning before them changed the hook order between renders.
   if (!conversationWith) {
     return (
       <div className="conversation-error">
@@ -74,20 +88,6 @@ export const ConversationPage = () => {
       </div>
     );
   }
-
-  // Auto-scroll to bottom on new messages
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [conversationMessages]);
-
-  // Mark conversation as read when entering
-  useEffect(() => {
-    if (unreadCount > 0) {
-      markConversationAsRead(conversationWith).catch((err) => {
-        console.error('Failed to mark as read:', err);
-      });
-    }
-  }, [conversationWith, unreadCount]);
 
   const handleSendMessage = async (content: string) => {
     if (!loggedInUser || !ndk || !ndk.signer) {

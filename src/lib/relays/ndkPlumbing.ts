@@ -236,10 +236,11 @@ export function attachRelayPlumbing(
     wrap(relay);
     return addRelay(relay, connect);
   };
-  const useTemporaryRelay = ndk.pool.useTemporaryRelay.bind(ndk.pool);
+  // (Named so: NDK's useTemporaryRelay is not a React hook, and a local of that name trips rules-of-hooks.)
+  const addTemporaryRelay = ndk.pool.useTemporaryRelay.bind(ndk.pool);
   ndk.pool.useTemporaryRelay = (relay, ...rest) => {
     wrap(relay);
-    return useTemporaryRelay(relay, ...rest);
+    return addTemporaryRelay(relay, ...rest);
   };
   for (const relay of ndk.pool.relays.values()) wrap(relay);
 

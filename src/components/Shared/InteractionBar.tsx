@@ -7,6 +7,7 @@ import { uploadToBlossom } from '../../services/blossom';
 import { publishWithDiscovery } from '../../utils/publishWithDiscovery';
 import { MentionInput } from './MentionInput';
 import { extractMentions } from '../../utils/mentions';
+import { requestZapInvoice } from '../../lib/zaps/requestZap';
 import './FeedItem.css';
 
 interface InteractionBarProps {
@@ -213,57 +214,18 @@ export const InteractionBar: React.FC<InteractionBarProps> = ({
           await event.author.fetchProfile();
         }
 
-        const profile = event.author.profile;
-        const lud16 = profile?.lud16 || profile?.lud06;
-
-        if (!lud16) {
-          alert("This user hasn't set up a Lightning address (lud16).");
-          return;
-        }
-
-        let lnurl = '';
-        if (lud16.includes('@')) {
-          const [name, domain] = lud16.split('@');
-          lnurl = `https://${domain}/.well-known/lnurlp/${name}`;
-        } else {
-          lnurl = lud16;
-        }
-
-        const lnurlRes = await fetch(lnurl);
-        const lnurlData = await lnurlRes.json();
-        const callback = lnurlData.callback;
-
-        if (!callback) {
-          throw new Error('No callback found in LNURL data');
-        }
-
-        const zapRequest = new NDKEvent(ndk);
-        zapRequest.kind = 9734;
-        zapRequest.content = 'Zap from MyNostrSpace';
-        zapRequest.tags = [
-          ['relays', ...ndk.pool.relays.keys()],
-          ['amount', amountInMSats.toString()],
-          ['lnurl', lud16],
-          ['p', event.author.pubkey],
-          ['e', event.id],
-          ['client', 'MyNostrSpace'],
-        ];
-
-        await zapRequest.sign();
-
-        // Per NIP-57 the kind-9734 zap request is NOT published to relays — it is
-        // only handed to the LNURL callback, and the LN service publishes the
-        // kind-9735 receipt. Publishing it here spammed relays and delayed the
-        // invoice fetch by two relay-list round trips.
-        const zapRequestJson = JSON.stringify(zapRequest.rawEvent());
-
-        const cbUrl = new URL(callback);
-        cbUrl.searchParams.append('amount', amountInMSats.toString());
-        cbUrl.searchParams.append('nostr', zapRequestJson);
-        cbUrl.searchParams.append('lnurl', lud16);
-
-        const invoiceRes = await fetch(cbUrl.toString());
-        const invoiceData = await invoiceRes.json();
+        // Every step checked (lib/zaps): the address takes zaps and this amount, and the invoice is for exactly
+        // this amount and commits to this zap request.
+        const { pr } = await requestZapInvoice(ndk, {
+          recipient: event.author.pubkey,
+          profile: event.author.profile,
+          amountSats: amountInMSats / 1000,
+          eventId: event.id,
+          kind: event.kind,
+          comment: 'Zap from MyNostrSpace',
+          relays: ndk.pool.connectedRelays().map((r) => r.url),
+        });
+        const invoiceData = { pr, reason: undefined as string | undefined };
 
         if (invoiceData.pr) {
           setZapInvoice(invoiceData.pr);

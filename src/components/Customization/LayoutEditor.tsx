@@ -220,7 +220,7 @@ body {
 }
 a { color: #b967ff !important; font-weight: bold; }
 a:hover { color: #01cdfe !important; background: #000; }
-`
+`,
 };
 
 export const LayoutEditor = () => {
@@ -272,6 +272,10 @@ export const LayoutEditor = () => {
       setStatus('Image uploaded! Appending CSS.');
 
       const imageUrl = result.url;
+      // Put into CSS below: a link with a quote, a backslash, a bracket or a line break could close the url(...)
+      // and inject rules (Tron, PR 12 review).
+      if (/['"\\()\s<>]/.test(imageUrl))
+        throw new Error('The server returned a link that is not safe to use in CSS.');
       const bgCss = `\n/* Background Image */\nbody {\n  background-image: url('${imageUrl}');\n  background-attachment: fixed;\n  background-repeat: repeat;\n}\n`;
 
       setCode((prev) => prev + bgCss);

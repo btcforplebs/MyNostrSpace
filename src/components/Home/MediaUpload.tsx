@@ -33,13 +33,6 @@ export const MediaUpload: React.FC<MediaUploadProps> = ({
     }
   };
 
-  const calculateSha256 = async (file: File): Promise<string> => {
-    const buffer = await file.arrayBuffer();
-    const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
-  };
-
   const handleUpload = async () => {
     if (!file || !ndk || !user) return;
     setIsUploading(true);
@@ -50,8 +43,9 @@ export const MediaUpload: React.FC<MediaUploadProps> = ({
       const response = await uploadToBlossom(ndk, file);
       const url = response.url;
 
-      // 2. Get file metadata
-      const sha256 = await calculateSha256(file);
+      // 2. The metadata of what went up: its location was removed first, so its hash and size are the upload's,
+      //    not the picked file's.
+      const { sha256, size } = response;
 
       // 3. Create Kind 1063 (File Metadata) event
       const event = new NDKEvent(ndk);
@@ -61,7 +55,7 @@ export const MediaUpload: React.FC<MediaUploadProps> = ({
         ['url', url],
         ['m', file.type],
         ['x', sha256],
-        ['size', file.size.toString()],
+        ['size', size.toString()],
         [
           'alt',
           description ||

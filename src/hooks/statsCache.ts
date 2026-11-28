@@ -2,6 +2,10 @@ import type NDK from '@nostr-dev-kit/ndk';
 import type { NDKFilter } from '@nostr-dev-kit/ndk';
 import { NDKRelaySet } from '@nostr-dev-kit/ndk';
 import { APP_RELAYS } from '../utils/relay';
+import { pruneIdle, touchIdle } from '../lib/requests/idleCache';
+
+/** At most this many interaction events per batch of notes. */
+export const STATS_BATCH_LIMIT = 1500;
 
 export interface EventStats {
   likes: number;
@@ -71,12 +75,13 @@ export function subscribeToStats(
     scheduleBatchFetch();
   }
 
-  // Return unsubscribe function. Evict the entry once nobody is listening so the
-  // module-level cache doesn't grow without bound across a long scroll session.
+  // Return unsubscribe function. An entry nobody listens to stays (scrolling back shows it without a new fetch),
+  // and the oldest idle ones go once the cache passes its cap (lib/requests/idleCache.ts).
   return () => {
     entry!.subscribers.delete(callback);
     if (entry!.subscribers.size === 0) {
-      cache.delete(eventId);
+      touchIdle(cache, eventId);
+      pruneIdle(cache);
     }
   };
 }
@@ -110,6 +115,8 @@ async function processBatch(
   const filter: NDKFilter = {
     kinds: [1, 6, 7, 16, 9735],
     '#e': eventIds,
+    // A cap on what one batch downloads: a viral note has tens of thousands of reactions, and these are counts.
+    limit: STATS_BATCH_LIMIT,
   };
 
   const sub = ndk.subscribe(filter, {

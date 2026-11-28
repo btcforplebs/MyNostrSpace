@@ -22,6 +22,7 @@
   "outbox": ["wss://purplepag.es", "wss://index.hzrd149.com"],
   "stats": ["wss://antiprimal.net", "wss://relay.damus.io", "wss://relay.primal.net"],
   "followerCount": ["wss://antiprimal.net"],
+  "count": ["wss://relay.damus.io", "wss://relay.primal.net", "wss://antiprimal.net"],
   "film": ["wss://relay.damus.io", "wss://relay.primal.net"],
   "videoRooms": ["wss://relay.damus.io", "wss://relay.primal.net", "wss://relay.snort.social"],
   "antiprimal": "wss://antiprimal.net",
@@ -44,5 +45,10 @@
     "127.0.0.1",
     "localhost"
   ],
-  "budgets": { "relay.damus.io": { "perMinute": 30, "perDay": 1000 } }
+  "budgets": {
+    "relay.damus.io": {
+      "perMinute": 30,
+      "perDay": 1000
+    }
+  }
 }

@@ -10,7 +10,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "preview": "vite preview",
-    "test": "node --test --test-force-exit test/"
+    "test": "node --test --test-force-exit --test-timeout=20000 test/"
   },
   "dependencies": {
     "@nostr-dev-kit/ndk": "^2.18.1",

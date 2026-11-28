@@ -4,6 +4,7 @@ import { editedTags, listEntries, ListNotSaved } from '../utils/listSafety';
 import { writeSafeList } from '../utils/safeListWrite';
 import { useNostr } from '../context/NostrContext';
 import { useBlockList } from './useBlockList';
+import { wantProfiles } from './profileCache';
 
 export const useFriends = (pubkey?: string) => {
   const { ndk } = useNostr();
@@ -46,11 +47,9 @@ export const useFriends = (pubkey?: string) => {
     async (pubkeys: string[]): Promise<NDKUser[]> => {
       if (!ndk || pubkeys.length === 0) return [];
       try {
-        // Create user objects and fetch profiles
-        // NDK handles batching if we do it concurrently
-        const users = pubkeys.map((pk) => ndk.getUser({ pubkey: pk }));
-        await Promise.all(users.map((u) => u.fetchProfile()));
-        return users;
+        // One batched kind 0 lookup for all of them (profileCache), not one per user.
+        await wantProfiles(ndk, pubkeys);
+        return pubkeys.map((pk) => ndk.getUser({ pubkey: pk }));
       } catch (e) {
         console.error('Error fetching profiles', e);
         return [];

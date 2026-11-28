@@ -1,66 +1,69 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { NDKEvent, NDKSubscriptionCacheUsage } from '@nostr-dev-kit/ndk';
+import type NDK from '@nostr-dev-kit/ndk';
+import { muteStore, type MuteStore } from '../lib/requests/muteStore';
 import { useNostr } from '../context/NostrContext';
 import { BLOCKED_PUBKEYS } from '../utils/blockedUsers';
 import { editedTags, listEntries, ListNotSaved } from '../utils/listSafety';
 import { writeSafeList } from '../utils/safeListWrite';
 
+// One mute-list read per account, shared by every useBlockList call (lib/requests/muteStore.ts): the home page alone
+// used to fetch and subscribe three times.
+const stores = new WeakMap<NDK, MuteStore>();
+const pTags = (ev: NDKEvent) =>
+  new Set(ev.tags.filter((t) => t[0] === 'p' && t[1]).map((t) => t[1]));
+function storeFor(ndk: NDK): MuteStore {
+  let store = stores.get(ndk);
+  if (!store) {
+    store = muteStore({
+      start(pubkey, onList) {
+        let stopped = false;
+        // Fetch Kind 10000 (Mute List)
+        ndk
+          .fetchEvent(
+            { kinds: [10000], authors: [pubkey] },
+            { cacheUsage: NDKSubscriptionCacheUsage.CACHE_FIRST }
+          )
+          .then((ev) => {
+            if (ev && !stopped) onList(pTags(ev), ev.created_at ?? 0);
+          })
+          .catch((e) => console.error('Error fetching mute list:', e));
+        // Subscribe for live updates, close after initial sync
+        const sub = ndk.subscribe(
+          { kinds: [10000], authors: [pubkey] },
+          { cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY, closeOnEose: true }
+        );
+        sub.on('event', (ev: NDKEvent) => onList(pTags(ev), ev.created_at ?? 0));
+        return () => {
+          stopped = true;
+          sub.stop();
+        };
+      },
+    });
+    stores.set(ndk, store);
+  }
+  return store;
+}
+
+const NONE: Set<string> = new Set();
+
 export const useBlockList = () => {
   const { ndk, user } = useNostr();
-  const [blockedByNostr, setBlockedByNostr] = useState<Set<string>>(new Set());
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    if (!ndk || !user?.pubkey) return;
-
-    const fetchMuteList = async () => {
-      setLoading(true);
-      try {
-        // Fetch Kind 10000 (Mute List)
-        const muteListEvent = await ndk.fetchEvent(
-          {
-            kinds: [10000],
-            authors: [user.pubkey],
-          },
-          { cacheUsage: NDKSubscriptionCacheUsage.CACHE_FIRST }
-        );
-
-        if (muteListEvent) {
-          const pubkeys = new Set<string>();
-          muteListEvent.tags.forEach((tag) => {
-            if (tag[0] === 'p' && tag[1]) {
-              pubkeys.add(tag[1]);
-            }
-          });
-          setBlockedByNostr(pubkeys);
-        }
-      } catch (e) {
-        console.error('Error fetching mute list:', e);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchMuteList();
-
-    // Subscribe for live updates, close after initial sync
-    const sub = ndk.subscribe(
-      { kinds: [10000], authors: [user.pubkey] },
-      { cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY, closeOnEose: true }
-    );
-
-    sub.on('event', (ev: NDKEvent) => {
-      const pubkeys = new Set<string>();
-      ev.tags.forEach((tag) => {
-        if (tag[0] === 'p' && tag[1]) {
-          pubkeys.add(tag[1]);
-        }
-      });
-      setBlockedByNostr(pubkeys);
-    });
-
-    return () => sub.stop();
-  }, [ndk, user?.pubkey]);
+  const pubkey = user?.pubkey;
+  const store = ndk ? storeFor(ndk) : null;
+  const subscribe = useCallback(
+    (listener: () => void) => (store && pubkey ? store.subscribe(pubkey, listener) : () => {}),
+    [store, pubkey]
+  );
+  const blockedByNostr = useSyncExternalStore(subscribe, () =>
+    store && pubkey ? store.get(pubkey) : NONE
+  );
+  const loading = false;
+  const setBlockedByNostr = (next: Set<string> | ((prev: Set<string>) => Set<string>)) => {
+    if (!store || !pubkey) return;
+    const list = typeof next === 'function' ? next(store.get(pubkey)) : next;
+    store.set(pubkey, list, Math.floor(Date.now() / 1000));
+  };
 
   const blockUser = async (pubkeyToBlock: string) => {
     if (!ndk || !user?.pubkey) return;

@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useCallback, memo } from 'react';
+import { useSubscriptionScope } from '../../hooks/useSubscriptionScope';
 import { Link } from 'react-router-dom';
 import { useNostr } from '../../context/NostrContext';
 import { type NDKFilter, NDKEvent, NDKSubscriptionCacheUsage } from '@nostr-dev-kit/ndk';
@@ -48,6 +49,7 @@ const PhotoCard = memo(
 
 export const PhotosPage = () => {
   const { ndk, user: loggedInUser } = useNostr();
+  const track = useSubscriptionScope();
   const { layoutCss } = useCustomLayout(loggedInUser?.pubkey);
   const [photos, setPhotos] = useState<PhotoFile[]>([]);
   const [loading, setLoading] = useState(true);
@@ -282,7 +284,8 @@ export const PhotosPage = () => {
       limit: 100,
     };
 
-    const sub = ndk.subscribe(filter, { closeOnEose: true });
+    // Stopped on unmount even if a relay never sends EOSE (useSubscriptionScope).
+    const sub = track(ndk.subscribe(filter, { closeOnEose: true }));
     sub.on('event', handleEvent);
     sub.on('eose', () => {
       setLoadingMore(false);
@@ -296,7 +299,7 @@ export const PhotosPage = () => {
 
       console.log('Photos Page: Load More complete, found:', loadTrackerRef.current);
     });
-  }, [ndk, photos, loadingMore, hasMore, handleEvent, processBuffer]);
+  }, [ndk, photos, loadingMore, hasMore, handleEvent, processBuffer, track]);
 
   useEffect(() => {
     const handleScroll = () => {

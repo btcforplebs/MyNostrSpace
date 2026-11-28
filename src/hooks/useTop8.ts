@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { NDKUser, NDKEvent, NDKKind } from '@nostr-dev-kit/ndk';
 import { useNostr } from '../context/NostrContext';
 import { getCachedData, setCachedData } from '../utils/cache';
+import { wantProfiles } from './profileCache';
 
 export const useTop8 = (pubkey?: string) => {
   const { ndk } = useNostr();
@@ -17,12 +18,10 @@ export const useTop8 = (pubkey?: string) => {
       const users = cachedPubkeys.map((pk) => ndk.getUser({ pubkey: pk }));
       setTop8(users);
       setLoading(false);
-      // Trigger background fetches for profiles
-      users.forEach((u) => {
-        u.fetchProfile()
-          .then(() => setTop8((prev) => [...prev]))
-          .catch(() => {});
-      });
+      // One batched lookup for all eight (profileCache), then re-render with the profiles.
+      wantProfiles(ndk, cachedPubkeys)
+        .then(() => setTop8((prev) => [...prev]))
+        .catch(() => {});
     }
 
     setLoading(!cachedPubkeys);
@@ -57,20 +56,10 @@ export const useTop8 = (pubkey?: string) => {
         setCachedData(`top8_${pubkey}`, pPubkeys);
         setLoading(false);
 
-        // Background: Resolve each profile individually with its own timeout
-        // Update state as each one resolves so they "pop in"
-        users.forEach((u) => {
-          Promise.race([
-            u.fetchProfile(),
-            new Promise((_, reject) => setTimeout(() => reject('timeout'), 3000)),
-          ])
-            .then(() => {
-              setTop8((prev) => [...prev]); // Trigger re-render with the newly fetched profile
-            })
-            .catch(() => {
-              // Profile fetch failed or timed out, that's okay, we already have the pubkey
-            });
-        });
+        // Background: one batched lookup for all of them (profileCache); profiles pop in when it answers.
+        wantProfiles(ndk, pPubkeys)
+          .then(() => setTop8((prev) => [...prev]))
+          .catch(() => {});
       } else {
         console.log(`No Top 8 event found for ${hexPubkey}`);
         setTop8([]);

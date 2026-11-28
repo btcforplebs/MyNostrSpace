@@ -3,6 +3,8 @@ import { NDKEvent, NDKSubscriptionCacheUsage } from '@nostr-dev-kit/ndk';
 import type { NDKFilter } from '@nostr-dev-kit/ndk';
 import NDK from '@nostr-dev-kit/ndk';
 import type { MediaItem } from './useMediaSubscription';
+import { authorFilters, FEED_KINDS, isFeedReply } from '../lib/requests/chunks';
+import { capNotes, capOlder } from '../lib/requests/feedWindow';
 
 export function useFeedSubscription(
     ndk: NDK | undefined,
@@ -39,8 +41,13 @@ export function useFeedSubscription(
     const repliesRef = useRef(replies);
     repliesRef.current = replies;
 
-    // Helper to dedupe and insert feed events in sorted order
-    const dedupAndSortFeed = (newEvents: NDKEvent[], existingEvents: NDKEvent[]): NDKEvent[] => {
+    // Helper to dedupe and insert feed events in sorted order. `older`: the events are a "load more" page, so at the
+    // ceiling the newest give way instead of the page just read (lib/requests/feedWindow.ts).
+    const dedupAndSortFeed = (
+        newEvents: NDKEvent[],
+        existingEvents: NDKEvent[],
+        older = false
+    ): NDKEvent[] => {
         const existingIds = new Set(existingEvents.map((e) => e.id));
         const toInsert = newEvents.filter((e) => !existingIds.has(e.id));
         if (toInsert.length === 0) return existingEvents;
@@ -56,11 +63,9 @@ export function useFeedSubscription(
             }
             result.splice(lo, 0, ev);
         }
-        // Bound memory growth for very long sessions without cutting off
-        // infinite-scroll pagination — VirtualFeedItem windows rendering, so
-        // this is a memory cap only, not a display/pagination limit.
-        if (result.length > 1000) result.length = 1000;
-        return result;
+        // The feed's ceiling (MAX_NOTES): a long session must not grow without bound. A memory cap only — the
+        // paging cursor comes from the raw page, so dropping notes never stalls "load more".
+        return older ? capOlder(result) : capNotes(result);
     };
 
     const loadMoreFeed = useCallback(async () => {
@@ -69,14 +74,13 @@ export function useFeedSubscription(
         setIsLoadingMoreFeed(true);
         try {
             const authors = await getFollows();
-            const filter: NDKFilter = {
-                kinds: [1],
-                authors: authors,
-                limit: 20,
-                until: feedUntil,
-            };
+            // The same kinds as the live feed (FEED_KINDS: notes and reposts), authors in chunks of one REQ.
+            const filters: NDKFilter[] = authorFilters(
+                { kinds: FEED_KINDS, limit: 20, until: feedUntil },
+                authors
+            );
             // Paging keeps NDK's full wait: an early answer would leave a gap before the next page's `until`.
-            const events = await ndk.fetchEvents(filter);
+            const events = await ndk.fetchEvents(filters);
             const rawEvents = Array.from(events).sort(
                 (a, b) => (a.created_at || 0) - (b.created_at || 0)
             );
@@ -92,9 +96,10 @@ export function useFeedSubscription(
                 setHasMoreFeed(false);
             }
 
-            const newEvents = rawEvents.filter((e) => !e.tags.some((t) => t[0] === 'e'));
+            // The live feed's own split: a kind 1 reply goes to Replies, everything else (reposts too) to the feed.
+            const newEvents = rawEvents.filter((e) => !isFeedReply(e));
             if (newEvents.length > 0) {
-                setFeed((prev) => dedupAndSortFeed(newEvents, prev));
+                setFeed((prev) => dedupAndSortFeed(newEvents, prev, true));
             }
         } catch (e) {
             console.error('Error loading more feed:', e);
@@ -111,14 +116,9 @@ export function useFeedSubscription(
         setIsLoadingMoreReplies(true);
         try {
             const authors = await getFollows();
-            const filter: NDKFilter = {
-                kinds: [1],
-                authors: authors,
-                limit: 20,
-                until: repliesUntil,
-            };
+            const filters: NDKFilter[] = authorFilters({ kinds: [1], limit: 20, until: repliesUntil }, authors);
             // Paging keeps NDK's full wait: an early answer would leave a gap before the next page's `until`.
-            const events = await ndk.fetchEvents(filter);
+            const events = await ndk.fetchEvents(filters);
             const rawEvents = Array.from(events).sort(
                 (a, b) => (a.created_at || 0) - (b.created_at || 0)
             );
@@ -142,10 +142,8 @@ export function useFeedSubscription(
                         new Map(combined.map((item) => [item.id, item])).values()
                     );
                     const sorted = unique.sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
-                    // Memory cap only — VirtualFeedItem windows rendering, so this
-                    // must not gate hasMoreReplies (see loadMoreFeed).
-                    if (sorted.length > 1000) sorted.length = 1000;
-                    return sorted;
+                    // Memory cap only (MAX_NOTES), from the newest end: this page was just read.
+                    return capOlder(sorted);
                 });
             }
         } catch (e) {
@@ -175,8 +173,10 @@ export function useFeedSubscription(
             // The effect may have been cleaned up while we awaited above; bail so
             // we don't create a closeOnEose:false subscription that never stops.
             if (cancelled) return;
-            const filter: NDKFilter = { kinds: [1, 6], authors: authors, limit: 25 };
-            sub = ndk.subscribe(filter, {
+            // Authors in chunks of AUTHOR_CHUNK, several filters of one REQ: one filter of thousands of keys is
+            // refused or truncated by many relays.
+            const filters: NDKFilter[] = authorFilters({ kinds: FEED_KINDS, limit: 25 }, authors);
+            sub = ndk.subscribe(filters, {
                 closeOnEose: false,
                 cacheUsage: NDKSubscriptionCacheUsage.CACHE_FIRST,
                 groupable: false,
@@ -222,8 +222,7 @@ export function useFeedSubscription(
                         if (newReplies.length === 0) return prev;
                         const result = [...prev, ...newReplies];
                         result.sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
-                        if (result.length > 200) result.length = 200;
-                        return result;
+                        return capNotes(result);
                     });
                 }
             };
@@ -234,7 +233,7 @@ export function useFeedSubscription(
                     mediaBuffer.push(mediaItem);
                 }
 
-                if (apiEvent.kind === 1 && apiEvent.tags.some((t) => t[0] === 'e')) {
+                if (isFeedReply(apiEvent)) {
                     replyBuffer.push(apiEvent);
                     if (rafId === null) {
                         rafId = requestAnimationFrame(flushBuffer);

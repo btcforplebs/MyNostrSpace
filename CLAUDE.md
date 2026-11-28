@@ -12,12 +12,14 @@ npm run lint          # eslint .
 npm run format        # prettier --write .
 npm run format:check  # prettier --check .
 npm run preview       # preview a production build locally
-npm test              # node --test test/ (Node 22.18+ runs the .ts tests directly; --test-force-exit because NDK keeps timers alive)
+npm test              # node --test test/ (Node 22.18+ runs the .ts tests directly; --test-force-exit because NDK keeps timers alive; --test-timeout so a hang fails)
 ```
 
 Tests live in `test/` and cover the pure Nostr helpers in `src/utils/` (list-safety rules for kind 3/10000/10002/10050 writes, kind 0 serialization). Keep tested utils free of NDK/React imports and import siblings with an explicit `.ts` extension so `node --test` can load them.
 
 Relays: every relay set lives in `src/config/relays.json` (read by `src/utils/relay.ts` and by `server.js`); a `wss://` literal elsewhere fails `test/relayConfig.test.ts`. `src/lib/relays/` holds the relay rules (connect gate with dead hosts + failure cool-down, damus request budget, hidden-tab parking, resume of live subscriptions after a reconnect, NIP-42 AUTH once per connection on auth-required) wired into NDK by `attachRelayPlumbing` in `NostrContext`. Screens read with `fetchEventsSettled` (settles when half the relays answered or 1.5 s after the first); paging and reads that feed a write keep `ndk.fetchEvents`.
+
+Requests (`src/lib/requests/`): profile lookups go through `wantProfiles`/profileCache (one batched kind 0 REQ, 50 ms window, ≤200 authors); author lists over 250 split into several filters of one REQ (`authorFilters`); several one-shot filters go out as one REQ and come back split (`splitByFilter`); the feed and media lists cap at 500 (`capNotes` for live joins, `capOlder` for load-more); one shared mute-list read (`muteStore`); profile stats use NIP-45 COUNT (`countOn`) before counting events. A subscription opened outside an effect is wrapped in `track()` from `useSubscriptionScope`; `test/subscriptions.test.ts` fails on any `ndk.subscribe` that is never stopped.
 
 Own-list writes (kind 3 / 10000 / 10002 / 10050) must go through `writeSafeList` (`src/utils/safeListWrite.ts`), never a bare `NDKEvent.publish()`: a replaceable list replaces the whole list, and a stale or missing base wipes it.
 

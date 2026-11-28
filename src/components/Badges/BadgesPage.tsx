@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
+import { useSubscriptionScope } from '../../hooks/useSubscriptionScope';
 import { Link } from 'react-router-dom';
 import { useNostr } from '../../context/NostrContext';
 import { type NDKFilter, NDKEvent, NDKSubscriptionCacheUsage } from '@nostr-dev-kit/ndk';
@@ -22,6 +23,7 @@ interface Badge {
 
 export const BadgesPage = () => {
   const { ndk, user: loggedInUser } = useNostr();
+  const track = useSubscriptionScope();
   const { layoutCss } = useCustomLayout(loggedInUser?.pubkey);
   const [badges, setBadges] = useState<Badge[]>([]);
   const [awardCounts, setAwardCounts] = useState<Map<string, number>>(new Map());
@@ -253,7 +255,8 @@ export const BadgesPage = () => {
       limit: 100,
     };
 
-    const sub = ndk.subscribe(filter, { closeOnEose: true });
+    // Stopped on unmount even if a relay never sends EOSE (useSubscriptionScope).
+    const sub = track(ndk.subscribe(filter, { closeOnEose: true }));
     sub.on('event', handleBadgeDefinition);
     sub.on('eose', () => {
       setLoadingMore(false);
@@ -267,7 +270,7 @@ export const BadgesPage = () => {
 
       console.log('Badges Page: Load More complete, found:', loadTrackerRef.current);
     });
-  }, [ndk, badges, loadingMore, hasMore, handleBadgeDefinition, processBuffer]);
+  }, [ndk, badges, loadingMore, hasMore, handleBadgeDefinition, processBuffer, track]);
 
   useEffect(() => {
     const handleScroll = () => {

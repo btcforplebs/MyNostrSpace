@@ -1,5 +1,12 @@
 import type NDK from '@nostr-dev-kit/ndk';
-import { type NDKUserProfile, NDKSubscriptionCacheUsage } from '@nostr-dev-kit/ndk';
+import {
+  type NDKEvent,
+  type NDKUserProfile,
+  NDKSubscriptionCacheUsage,
+  profileFromEvent,
+} from '@nostr-dev-kit/ndk';
+import { fetchEventsSettled } from '../lib/relays/fetchSettled';
+import { profileBatcher, type ProfileBatcher } from '../lib/requests/profileBatch';
 
 export interface ExtendedProfile extends NDKUserProfile {
   website?: string;
@@ -66,17 +73,57 @@ export function subscribeToProfile(pubkey: string, ndk: NDK, callback: Subscribe
   };
 }
 
-// Concurrency limiter to avoid slamming relays with 50+ simultaneous profile fetches
-// Safari is especially sensitive to concurrent WebSocket frames
-let activeFetches = 0;
-const MAX_CONCURRENT_FETCHES = 5;
-const fetchQueue: Array<() => void> = [];
+// Lookups go out in batches (lib/requests/profileBatch.ts): every pubkey asked within 50 ms becomes one kind 0 REQ per
+// relay for up to 200 authors. This replaces a 5-at-a-time limiter, which held NDK's own grouping to 5 authors a REQ.
+const batchers = new WeakMap<NDK, ProfileBatcher>();
 
-function runNextInQueue(): void {
-  if (fetchQueue.length > 0 && activeFetches < MAX_CONCURRENT_FETCHES) {
-    const next = fetchQueue.shift();
-    if (next) next();
+/** Fetches the newest kind 0 of each author in one query and fills NDK's users and this cache. */
+async function fetchProfileBatch(ndk: NDK, pubkeys: string[]): Promise<void> {
+  const apply = (ev: NDKEvent) => {
+    const user = ndk.getUser({ pubkey: ev.pubkey });
+    const had = (user.profile as ExtendedProfile | undefined)?.created_at ?? 0;
+    if (had && (ev.created_at ?? 0) <= had) return;
+    try {
+      user.profile = profileFromEvent(ev);
+    } catch {
+      return; // content that isn't JSON: keep what we had
+    }
+    const entry = cache.get(ev.pubkey);
+    if (entry) {
+      entry.profile = user.profile as ExtendedProfile;
+      notifySubscribers(entry);
+    } else {
+      cache.set(ev.pubkey, {
+        profile: user.profile as ExtendedProfile,
+        subscribers: new Set(),
+        fetchPromise: null,
+      });
+    }
+  };
+  const events = await fetchEventsSettled(
+    ndk,
+    { kinds: [0], authors: pubkeys },
+    { cacheUsage: NDKSubscriptionCacheUsage.CACHE_FIRST, groupable: false, onLate: apply }
+  );
+  for (const ev of events) apply(ev);
+}
+
+function batcherFor(ndk: NDK): ProfileBatcher {
+  let b = batchers.get(ndk);
+  if (!b) {
+    b = profileBatcher({
+      fetch: (pubkeys) => fetchProfileBatch(ndk, pubkeys),
+      has: (pk) => !!cache.get(pk)?.profile,
+    });
+    batchers.set(ndk, b);
   }
+  return b;
+}
+
+/** Ask for these profiles in the shared batch. -> resolves once their batch answered (cached ones at once). */
+export function wantProfiles(ndk: NDK, pubkeys: string[]): Promise<void> {
+  const b = batcherFor(ndk);
+  return Promise.all(pubkeys.map((pk) => b.want(normalizeKey(pk, ndk)))).then(() => {});
 }
 
 async function fetchProfile(normalizedKey: string, ndk: NDK, entry: CacheEntry): Promise<void> {
@@ -88,33 +135,12 @@ async function fetchProfile(normalizedKey: string, ndk: NDK, entry: CacheEntry):
     entry.fetchPromise = null;
     return;
   }
-
-  // Queue the relay fetch if too many are in-flight
-  if (activeFetches >= MAX_CONCURRENT_FETCHES) {
-    await new Promise<void>((resolve) => {
-      fetchQueue.push(resolve);
-    });
-  }
-
-  activeFetches++;
   try {
-    await Promise.race([
-      user.fetchProfile({ cacheUsage: NDKSubscriptionCacheUsage.CACHE_FIRST }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), 5000)),
-    ]).catch(() => {
-      // Timeout or failure - silently continue
-    });
-
-    if (user.profile) {
-      entry.profile = user.profile as ExtendedProfile;
-      notifySubscribers(entry);
-    }
+    await batcherFor(ndk).want(normalizedKey);
   } catch (e) {
     console.error('Error fetching profile:', e);
   } finally {
-    activeFetches--;
     entry.fetchPromise = null;
-    runNextInQueue();
   }
 }
 

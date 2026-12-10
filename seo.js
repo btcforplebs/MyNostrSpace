@@ -127,6 +127,7 @@ const PRIVATE_PATHS = [
   /^\/edit-profile$/,
   /^\/edit-layout$/,
   /^\/search$/,
+  /^\/music\/publish$/,
 ];
 
 /** robots.txt: the training crawlers are refused by name, the allowed crawlers may read everything, every other
@@ -208,6 +209,7 @@ export const STATIC_PAGES = {
 const GENERIC_PATTERNS = [
   { re: /^\/music\/artist\/([^/]+)$/, title: 'Music artist' },
   { re: /^\/music\/track\/([^/]+)$/, title: 'Music track' },
+  { re: /^\/music\/song\/([^/]+)$/, title: 'Song' },
   { re: /^\/rooms\/app\/([^/]+)$/, title: 'Room app' },
   { re: /^\/room\/([^/]+)\/([^/]+)$/, title: 'Room' },
   { re: /^\/game\/([^/]+)$/, title: 'Game' },

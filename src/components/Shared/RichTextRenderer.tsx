@@ -1,9 +1,12 @@
-import React, { useRef } from 'react';
+import React, { Suspense, lazy, useRef } from 'react';
 import { nip19 } from 'nostr-tools';
 import { Link } from 'react-router-dom';
 import { EmbeddedNote } from './EmbeddedNote';
 import { useLightbox } from '../../context/LightboxContext';
 import { useProfile } from '../../hooks/useProfile';
+
+// A quoted song (kind 36787/31337 naddr) is a playable card, loaded only when a note has one.
+const SongCard = lazy(() => import('../Music/SongCard'));
 
 const InternalMention: React.FC<{ pubkey: string; originalText: string }> = React.memo(
   ({ pubkey, originalText }) => {
@@ -334,6 +337,12 @@ export const RichTextRenderer: React.FC<RichTextRendererProps> = React.memo(
 
                   if (type === 'naddr') {
                     const d = data as { kind: number; pubkey: string; identifier: string };
+                    if (d.kind === 36787 || d.kind === 31337)
+                      return (
+                        <Suspense key={wordIndex} fallback={null}>
+                          <SongCard naddr={entity} />
+                        </Suspense>
+                      );
                     let link = `/p/${d.pubkey}`;
                     if (d.kind === 30023) link = `/blog/${d.pubkey}/${d.identifier}`;
                     else if (d.kind === 30311) link = `/live/${d.pubkey}/${d.identifier}`;

@@ -1,14 +1,20 @@
-User-agent: *
+# Crawlers not named here are refused (a 403 from the server, and Disallow below).
+User-agent: Googlebot
+User-agent: Bingbot
+User-agent: DuckDuckBot
+User-agent: Applebot
+User-agent: Twitterbot
+User-agent: facebookexternalhit
+User-agent: Discordbot
+User-agent: TelegramBot
+User-agent: Slackbot
+User-agent: LinkedInBot
+User-agent: WhatsApp
+User-agent: Mastodon
+User-agent: Cardyb
 Allow: /
-Allow: /p/
-Allow: /thread/
-Allow: /blog/
-Allow: /music/
-Allow: /live/
 
-# Allow access to assets for rich icons/images
-Allow: /assets/
-Allow: /favicon.png
-Allow: /mynostrspace_logo.png
+User-agent: *
+Disallow: /
 
 Sitemap: https://mynostrspace.com/sitemap.xml

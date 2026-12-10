@@ -11,7 +11,7 @@ interface SEOProps {
 export const SEO = ({
   title = 'MyNostrSpace.com - Nostr-Powered Retro Social',
   description = 'A customizable, retro-styled social profile powered by Nostr.',
-  image = '/og-image.png', // Default image if we have one
+  image = 'https://mynostrspace.com/mynostrspace_logo.png',
   url = 'https://mynostrspace.com',
   type = 'website',
 }: SEOProps) => {

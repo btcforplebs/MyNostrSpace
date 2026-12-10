@@ -2,9 +2,20 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { nip19, SimplePool } from 'nostr-tools';
+import { SimplePool } from 'nostr-tools';
 import WebSocket from 'ws';
-import { SECURITY_HEADERS, cacheControlFor, escapeHtml } from './security.js';
+import { SECURITY_HEADERS, cacheControlFor } from './security.js';
+import {
+  baseMeta,
+  classifyUserAgent,
+  createLookup,
+  createVisitLog,
+  metaFor,
+  renderHead,
+  robotsTxt,
+  routeFor,
+  sitemapXml,
+} from './seo.js';
 
 // Polyfill WebSocket for Node environment
 if (typeof global.WebSocket === 'undefined') {
@@ -24,129 +35,67 @@ const INDEX_HTML_PATH = path.join(DIST_PATH, 'index.html');
 let cachedIndexHtml = '';
 try {
   cachedIndexHtml = fs.readFileSync(INDEX_HTML_PATH, 'utf8');
-} catch (e) {
+} catch {
   console.error('CRITICAL: dist/index.html not found. Please build the project.');
 }
 
-// Link-preview relay pool, from the app's one relay config (src/config/relays.json).
+// Link-preview relay pool, from the app's one relay config (src/config/relays.json). SEO_RELAYS (comma-separated)
+// replaces it, for tests.
 const RELAY_CONFIG = JSON.parse(
   fs.readFileSync(path.join(__dirname, 'src', 'config', 'relays.json'), 'utf8')
 );
-const RELAYS = RELAY_CONFIG.serverPreview;
+const RELAYS = process.env.SEO_RELAYS
+  ? process.env.SEO_RELAYS.split(',').filter(Boolean)
+  : RELAY_CONFIG.serverPreview;
+const BLOCKED_HOST_PARTS = [
+  ...(RELAY_CONFIG.blockedHostParts ?? []),
+  ...(RELAY_CONFIG.deadHosts ?? []),
+];
 
 const pool = new SimplePool();
-const botRegex =
-  /bot|google|baidu|bing|msn|duckduckbot|teoma|slurp|yandex|twitterbot|facebookexternalhit|roblox|discordapp/i;
 
-// Local hex helper (using Buffer for reliability)
-const toHex = (bytes) => Buffer.from(bytes).toString('hex');
+// Relay lookups for crawler pages: cached an hour, bounded, one request per filter in flight, 4 s cap (seo.js).
+const lookup = createLookup({
+  relays: RELAYS,
+  query: (relays, filter) => pool.get(relays, filter, { maxWait: 4000 }),
+});
 
-async function fetchWithTimeout(promise, ms) {
-  const timeout = new Promise((_, reject) =>
-    setTimeout(() => reject(new Error('Fetch Timeout')), ms)
-  );
-  return Promise.race([promise, timeout]);
-}
-
-async function fetchNostrData(type, id) {
-  let hex = id;
-  let relayHint = null;
-
-  // Handle all Nostr Bech32 identifiers
-  if (
-    id.startsWith('npub') ||
-    id.startsWith('note') ||
-    id.startsWith('naddr') ||
-    id.startsWith('nevent') ||
-    id.startsWith('nprofile')
-  ) {
-    try {
-      const decoded = nip19.decode(id);
-      if (decoded.type === 'naddr') {
-        // For sharded notes (community/channel posts)
-        hex = decoded.data.id;
-        relayHint = decoded.data.relay;
-      } else if (decoded.type === 'nevent') {
-        // Event with relay hints
-        hex = decoded.data.id;
-        relayHint = decoded.data.relay;
-      } else if (decoded.type === 'nprofile') {
-        // Profile with relay hints
-        hex = decoded.data.pubkey;
-        relayHint = decoded.data.relay;
-      } else {
-        hex = typeof decoded.data === 'string' ? decoded.data : toHex(decoded.data);
-      }
-    } catch (e) {
-      console.error(`[Fetch] Invalid Bech32 ID: ${id}`);
-      return null;
-    }
-  }
-
+// Visited profiles and articles, for sitemap.xml. SEO_STATE_FILE (optional) keeps them across restarts.
+const visits = createVisitLog();
+const STATE_FILE = process.env.SEO_STATE_FILE;
+if (STATE_FILE) {
   try {
-    console.log(`[Fetch] Searching for ${type}: ${hex} across pool...`);
-
-    let filter;
-    if (type === 'profile') {
-      filter = { kinds: [0], authors: [hex], limit: 1 };
-    } else {
-      filter = { ids: [hex], limit: 1 };
-    }
-
-    // 5-second hard timeout for the relay fetch
-    // For sharded notes, prioritize the relay hint if available
-    let relaysToQuery = RELAYS;
-    if (relayHint) {
-      console.log(`[Fetch] Using relay hint: ${relayHint}`);
-      relaysToQuery = [relayHint, ...RELAYS];
-    }
-    const event = await fetchWithTimeout(pool.get(relaysToQuery, filter), 5000);
-    if (!event) {
-      console.log(`[Fetch] No event found for ${hex}`);
-      return null;
-    }
-
-    if (type === 'profile') {
-      const metadata = JSON.parse(event.content || '{}');
-      const author = metadata.display_name || metadata.name || 'Nostr User';
-      return {
-        title: `MyNostrSpace - ${author}`,
-        description: (metadata.about || 'Nostr Profile').slice(0, 160),
-        image: metadata.picture || '/mynostrspace_logo.png',
-      };
-    } else {
-      // Fetch author profile separately
-      const authorHex = event.pubkey;
-      console.log(`[Fetch] Searching for author profile: ${authorHex}...`);
-      const profileEvent = await fetchWithTimeout(
-        pool.get(RELAYS, { kinds: [0], authors: [authorHex], limit: 1 }),
-        5000
-      ).catch((err) => {
-        console.warn(`[Fetch Warn] Profile fetch failed for ${authorHex}: ${err.message}`);
-        return null;
-      });
-
-      const profile = profileEvent ? JSON.parse(profileEvent.content || '{}') : {};
-      const author = profile.display_name || profile.name || 'Nostr User';
-      const snippet = (event.content?.slice(0, 80) || 'Nostr Thread').replace(/\n/g, ' ') + '...';
-
-      return {
-        title: `MyNostrSpace - ${author} - ${snippet}`,
-        description: `Post by ${author} on MyNostrSpace`,
-        image: profile.picture || '/mynostrspace_logo.png',
-      };
-    }
-  } catch (e) {
-    console.error(`[Fetch Error] ${type} ${id}:`, e.message);
-    return null;
+    visits.load(JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')));
+  } catch {
+    /* first start: no file yet */
   }
+  setInterval(() => fs.writeFile(STATE_FILE, JSON.stringify(visits), () => {}), 600_000).unref();
 }
+let sitemapCache = { xml: '', at: 0 };
+const SITEMAP_TTL_MS = 15 * 60_000;
 
 // Security headers and caching on every response (security.js): hashed assets immutable, HTML always revalidated.
 app.use((req, res, next) => {
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
   res.setHeader('Cache-Control', cacheControlFor(req.path));
   next();
+});
+
+// Crawlers not on the allow list get a 403 everywhere but robots.txt, which tells them the same (seo.js).
+app.get('/robots.txt', (req, res) => {
+  res.type('text/plain').send(robotsTxt());
+});
+app.use((req, res, next) => {
+  if (classifyUserAgent(req.headers['user-agent']) === 'blocked')
+    return res.status(403).type('text/plain').send('Forbidden');
+  next();
+});
+
+// The sitemap: public pages plus the profiles and articles people open, rebuilt at most every 15 minutes.
+app.get('/sitemap.xml', (req, res) => {
+  if (!sitemapCache.xml || Date.now() - sitemapCache.at > SITEMAP_TTL_MS)
+    sitemapCache = { xml: sitemapXml(visits.paths()), at: Date.now() };
+  res.type('application/xml').send(sitemapCache.xml);
 });
 
 // Static assets (express.static would set its own Cache-Control: ours above is kept)
@@ -156,62 +105,35 @@ app.use(
 );
 app.use(express.static(DIST_PATH, { index: false, cacheControl: false }));
 
-// Main Handler
-app.use(async (req, res) => {
-  const userAgent = req.headers['user-agent'] || '';
-  const isBot = botRegex.test(userAgent);
+const NOSTR_PAGES = new Set(['profile', 'friends', 'thread', 'blog', 'live']);
+const SITEMAP_PAGES = new Set(['profile', 'blog']);
 
+// Every page: index.html with a head for its URL (seo.js). Search and link-preview crawlers get the profile, note
+// or article text from relays; people get the same page with the fixed text (the app fills in the rest).
+app.use(async (req, res) => {
   if (!cachedIndexHtml) {
     return res.status(500).send('Production build missing.');
   }
+  const agent = classifyUserAgent(req.headers['user-agent']);
+  const route = routeFor(req.path);
+  let meta = baseMeta(route);
 
-  const profileMatch = req.path.match(/^\/p\/([a-zA-Z0-9]+)/);
-  const threadMatch = req.path.match(/^\/thread\/([a-zA-Z0-9]+)/);
-
-  if (isBot && (profileMatch || threadMatch)) {
-    console.log(`[Bot Request] ${req.path} (${userAgent})`);
-    const type = profileMatch ? 'profile' : 'thread';
-    const id = profileMatch ? profileMatch[1] : threadMatch[1];
-    const meta = await fetchNostrData(type, id);
-
-    if (meta) {
-      let html = cachedIndexHtml;
-      console.log(`[Injecting] ${meta.title}`);
-      // Everything here comes from Nostr (a profile's name, a note's text): escaped, or a crafted name would inject
-      // markup into the page served for this URL.
-      html = html.replace(/<title>.*?<\/title>/, `<title>${escapeHtml(meta.title)}</title>`);
-      const tags = [
-        { name: 'description', content: meta.description },
-        { property: 'og:title', content: meta.title },
-        { property: 'og:description', content: meta.description },
-        { property: 'og:image', content: meta.image },
-        { name: 'twitter:card', content: 'summary_large_image' },
-        { name: 'twitter:title', content: meta.title },
-        { name: 'twitter:description', content: meta.description },
-        { name: 'twitter:image', content: meta.image },
-      ];
-      tags.forEach((t) => {
-        const attr = t.name ? `name="${t.name}"` : `property="${t.property}"`;
-        const regex = new RegExp(`<meta ${attr} content=".*?" \\/>`, 'g');
-        if (html.match(regex)) {
-          html = html.replace(regex, () => `<meta ${attr} content="${escapeHtml(t.content)}" />`);
-        } else {
-          html = html.replace(
-            '</head>',
-            () => `  <meta ${attr} content="${escapeHtml(t.content)}" />\n</head>`
-          );
-        }
-      });
-      return res.send(html);
-    }
+  if (NOSTR_PAGES.has(route.type) && (agent === 'search' || agent === 'preview')) {
+    const r = await metaFor(route, lookup, BLOCKED_HOST_PARTS);
+    meta = r.meta;
+    if (r.found && SITEMAP_PAGES.has(route.type)) visits.found(route.canonical);
+  } else if (SITEMAP_PAGES.has(route.type) && agent === 'human' && req.method === 'GET') {
+    visits.record(route.canonical);
   }
-  res.send(cachedIndexHtml);
+
+  if (meta.robots) res.setHeader('X-Robots-Tag', meta.robots);
+  res.status(meta.status).send(renderHead(cachedIndexHtml, meta));
 });
 
 // Final Polish: Graceful Shutdown
 process.on('SIGTERM', () => {
   console.log('SIGTERM received. Closing pool...');
-  pool.close();
+  pool.close(RELAYS);
   process.exit(0);
 });
 

@@ -186,7 +186,8 @@ const safeSegment = (s) => {
 /**
  * What a URL path is. Returns { type, canonical?, ... }:
  *   static | generic (indexable, fixed text), private (noindex), notfound (404, noindex),
- *   profile | friends | thread | blog | live (a Nostr lookup gives the text; canonical is the one URL form).
+ *   profile | friends | thread | blog | live (a Nostr lookup gives the text; canonical is the one URL form),
+ *   profile-name | friends-name (a NIP-05 or name the browser resolves: generic head, no canonical).
  * Every path the app routes (src/App.tsx) is one of these; test/seo.test.ts keeps the two in step.
  */
 export function routeFor(rawPath) {
@@ -197,11 +198,13 @@ export function routeFor(rawPath) {
   let m = path.match(/^\/p\/([^/]+)(\/friends)?$/);
   if (m) {
     const p = decodePubkey(m[1]);
-    if (!p) return { type: 'notfound' };
+    // A NIP-05 address or a name (/p/alice@example.com, /p/Tom): the app resolves these in the browser
+    // (useResolvedPubkey). Here: a 200 with the generic profile head, no lookup and no canonical.
+    if (!p) return { type: m[2] ? 'friends-name' : 'profile-name' };
     const npub = nip19.npubEncode(p.pubkey);
     return m[2]
-      ? { type: 'friends', pubkey: p.pubkey, relays: p.relays, canonical: `/p/${npub}/friends` }
-      : { type: 'profile', pubkey: p.pubkey, relays: p.relays, canonical: `/p/${npub}` };
+      ? { type: 'friends', pubkey: p.pubkey, canonical: `/p/${npub}/friends` }
+      : { type: 'profile', pubkey: p.pubkey, canonical: `/p/${npub}` };
   }
 
   m = path.match(/^\/thread\/([^/]+)$/);
@@ -210,15 +213,13 @@ export function routeFor(rawPath) {
     if (!e) return { type: 'notfound' };
     if (e.address) {
       // A long-form article shared as an naddr: its page is /blog/<hex>/<d>.
-      if (e.address.kind === 30023)
-        return blogRoute(e.address.pubkey, e.address.identifier, e.relays);
-      return { type: 'thread', address: e.address, relays: e.relays, canonical: path };
+      if (e.address.kind === 30023) return blogRoute(e.address.pubkey, e.address.identifier);
+      return { type: 'thread', address: e.address, canonical: path };
     }
     return {
       type: 'thread',
       id: e.id,
       author: e.author,
-      relays: e.relays,
       canonical: `/thread/${nip19.noteEncode(e.id)}`,
     };
   }
@@ -229,12 +230,11 @@ export function routeFor(rawPath) {
     const d = safeSegment(m[3]);
     if (!p || d === null) return { type: 'notfound' };
     return m[1] === 'blog'
-      ? blogRoute(p.pubkey, d, p.relays)
+      ? blogRoute(p.pubkey, d)
       : {
           type: 'live',
           pubkey: p.pubkey,
           identifier: d,
-          relays: p.relays,
           canonical: `/live/${p.pubkey}/${encodeURIComponent(d)}`,
         };
   }
@@ -246,11 +246,10 @@ export function routeFor(rawPath) {
 }
 
 // The app links articles as /blog/<hex>/<d> (BlogPage reads the hex as is), so that is the canonical form.
-const blogRoute = (pubkey, identifier, relays) => ({
+const blogRoute = (pubkey, identifier) => ({
   type: 'blog',
   pubkey,
   identifier,
-  relays,
   canonical: `/blog/${pubkey}/${encodeURIComponent(identifier)}`,
 });
 
@@ -366,7 +365,9 @@ export function baseMeta(route) {
     };
   const titles = {
     profile: 'Profile',
+    'profile-name': 'Profile',
     friends: 'Friends',
+    'friends-name': 'Friends',
     thread: 'Post',
     blog: 'Article',
     live: 'Livestream',
@@ -376,7 +377,7 @@ export function baseMeta(route) {
     description: TAGLINE,
     canonical: url,
     // A friends list is a list of links, not content: followed, not indexed.
-    robots: route.type === 'friends' ? 'noindex, follow' : undefined,
+    robots: route.type.startsWith('friends') ? 'noindex, follow' : undefined,
     image: DEFAULT_IMAGE,
     type: 'website',
     status: 200,
@@ -575,32 +576,11 @@ export function renderHead(html, meta) {
 // Relay lookups
 // ---------------------------------------------------------------------------------------------------------------
 
-/** Relay hints taken from a URL (nevent/nprofile/naddr) are someone else's input: only public wss:// hosts, at most
- *  two, so a crafted link can't point the server at an internal address. */
-export function safeRelayHints(hints, blockedHostParts = []) {
-  const out = [];
-  for (const h of hints ?? []) {
-    if (out.length >= 2) break;
-    let u;
-    try {
-      u = new URL(h);
-    } catch {
-      continue;
-    }
-    const host = u.hostname.toLowerCase();
-    if (u.protocol !== 'wss:' || u.username || u.password) continue;
-    if (!host.includes('.') || /^[\d.]+$/.test(host) || host.includes(':') || host.startsWith('['))
-      continue;
-    if (/(^|\.)(localhost|local|internal|lan|home|onion)$/.test(host)) continue;
-    if (blockedHostParts.some((p) => host.includes(p.replace(/^\./, '')))) continue;
-    out.push(u.href);
-  }
-  return out;
-}
-
 /**
  * A cached, bounded relay lookup: one event per filter, kept an hour (a miss ten minutes), at most `max` entries,
- * one request in flight per filter. `query(relays, filter)` resolves an event or null (SimplePool.get, which checks
+ * one request in flight per filter and at most `maxInflight` in all (past that it answers null at once, and the page
+ * gets the generic head). It only ever asks `relays` (the fixed serverPreview pool): relay hints in a URL are never
+ * dialled, since a hint is anyone's choice of host and the pool keeps every relay it opens. `query(relays, filter)` resolves an event or null (SimplePool.get, which checks
  * signatures); whatever comes back must also match the filter, or it is ignored.
  */
 export function createLookup({
@@ -610,6 +590,7 @@ export function createLookup({
   ttlMs = 3600_000,
   missTtlMs = 600_000,
   max = 1000,
+  maxInflight = 50,
   now = () => Date.now(),
 }) {
   const cache = new Map();
@@ -623,16 +604,17 @@ export function createLookup({
     get size() {
       return cache.size;
     },
-    async get(filter, hints = []) {
+    async get(filter) {
       const key = JSON.stringify(filter);
       const hit = cache.get(key);
       if (hit && now() - hit.at < (hit.event ? ttlMs : missTtlMs)) return hit.event;
       if (inflight.has(key)) return inflight.get(key);
+      if (inflight.size >= maxInflight) return null; // busy: not cached
       const p = (async () => {
         let timer;
         try {
           const ev = await Promise.race([
-            query([...new Set([...hints, ...relays])], filter),
+            query(relays, filter),
             new Promise((resolve) => {
               timer = setTimeout(() => resolve(undefined), timeoutMs);
             }),
@@ -656,14 +638,13 @@ export function createLookup({
 
 /**
  * The head for a route, looked up on relays when the route has Nostr content. Returns { meta, found } where found is
- * true (content found), false (the relays answered: there is none) or null (not looked up, or a timeout).
+ * true (content found) or null (not looked up, nothing found, or a timeout).
  */
-export async function metaFor(route, lookup, blockedHostParts = []) {
-  const hints = safeRelayHints(route.relays, blockedHostParts);
+export async function metaFor(route, lookup) {
   const profileOf = (pubkey) => lookup.get({ kinds: [0], authors: [pubkey], limit: 1 });
   const base = baseMeta(route);
   if (route.type === 'profile' || route.type === 'friends') {
-    const ev = await lookup.get({ kinds: [0], authors: [route.pubkey], limit: 1 }, hints);
+    const ev = await lookup.get({ kinds: [0], authors: [route.pubkey], limit: 1 });
     return ev ? { meta: profileMeta(route, ev), found: true } : { meta: base, found: null };
   }
   if (
@@ -676,17 +657,19 @@ export async function metaFor(route, lookup, blockedHostParts = []) {
       pubkey: route.pubkey,
       identifier: route.identifier,
     };
-    const ev = await lookup.get(
-      { kinds: [a.kind], authors: [a.pubkey], '#d': [a.identifier], limit: 1 },
-      hints
-    );
+    const ev = await lookup.get({
+      kinds: [a.kind],
+      authors: [a.pubkey],
+      '#d': [a.identifier],
+      limit: 1,
+    });
     if (!ev) return { meta: base, found: null };
     const author = await profileOf(ev.pubkey);
     const meta = route.type === 'live' ? liveMeta(route, ev, author) : noteMeta(route, ev, author);
     return { meta, found: true };
   }
   if (route.type === 'thread') {
-    const ev = await lookup.get({ ids: [route.id], limit: 1 }, hints);
+    const ev = await lookup.get({ ids: [route.id], limit: 1 });
     if (!ev) return { meta: base, found: null };
     const author = await profileOf(ev.pubkey);
     return { meta: noteMeta(route, ev, author), found: true };
@@ -699,50 +682,43 @@ export async function metaFor(route, lookup, blockedHostParts = []) {
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * Which profiles and articles people actually open, for the sitemap: canonical path -> visits, at most `max` paths
- * (the least recently visited is dropped). A path is listed once it has `minVisits` visits or a crawler lookup
- * found its content, and is dropped for good when nothing could be found for it.
+ * Profiles and articles for the sitemap: a canonical path is added only when a crawler's relay lookup found its
+ * content (so nobody can write a URL into the sitemap by requesting it), counted per find, at most `max` paths (the
+ * least recently found is dropped), the `listMax` most found listed.
  */
-export function createVisitLog({ max = 5000, minVisits = 2, listMax = 1000 } = {}) {
-  const visits = new Map(); // path -> { count, found }
-  const touch = (path) => {
-    const v = visits.get(path) ?? { count: 0, found: false };
-    visits.delete(path);
-    visits.set(path, v);
-    while (visits.size > max) visits.delete(visits.keys().next().value);
-    return v;
-  };
+export function createVisitLog({ max = 5000, listMax = 1000 } = {}) {
+  const found = new Map(); // path -> times found
   return {
     get size() {
-      return visits.size;
-    },
-    record(path) {
-      touch(path).count++;
+      return found.size;
     },
     found(path) {
-      touch(path).found = true;
+      const n = (found.get(path) ?? 0) + 1;
+      found.delete(path);
+      found.set(path, n);
+      while (found.size > max) found.delete(found.keys().next().value);
     },
     paths() {
-      return [...visits.entries()]
-        .filter(([, v]) => v.found || v.count >= minVisits)
-        .sort((x, y) => y[1].count - x[1].count)
+      return [...found.entries()]
+        .sort((x, y) => y[1] - x[1])
         .slice(0, listMax)
         .map(([p]) => p);
     },
     toJSON() {
-      return [...visits.entries()];
+      return [...found.entries()];
     },
     load(entries) {
-      for (const [p, v] of Array.isArray(entries) ? entries : []) {
-        if (typeof p === 'string' && routeFor(p).canonical === p && v && Number.isFinite(v.count))
-          visits.set(p, { count: v.count, found: !!v.found });
+      for (const [p, n] of Array.isArray(entries) ? entries : []) {
+        const t = typeof p === 'string' ? routeFor(p).type : '';
+        if ((t === 'profile' || t === 'blog') && routeFor(p).canonical === p && Number.isFinite(n))
+          found.set(p, n);
       }
-      while (visits.size > max) visits.delete(visits.keys().next().value);
+      while (found.size > max) found.delete(found.keys().next().value);
     },
   };
 }
 
-/** sitemap.xml: the public pages, then the visited profiles and articles. */
+/** sitemap.xml: the public pages, then the profiles and articles crawlers found. */
 export function sitemapXml(dynamicPaths = []) {
   const url = (p, extra = '') => `  <url><loc>${escapeHtml(SITE_ORIGIN + p)}</loc>${extra}</url>`;
   const lines = [

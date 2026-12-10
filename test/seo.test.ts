@@ -10,6 +10,7 @@ import { finalizeEvent, generateSecretKey, getPublicKey, type Event } from 'nost
 import { nip19 } from 'nostr-tools';
 import {
   ALLOWED_CRAWLERS,
+  baseMeta,
   DEFAULT_IMAGE,
   classifyUserAgent,
   clip,
@@ -22,7 +23,6 @@ import {
   robotsTxt,
   routeFor,
   safeImage,
-  safeRelayHints,
   sitemapXml,
 } from '../seo.js';
 import { fakeRelay } from './support/fakeRelay.ts';
@@ -124,7 +124,7 @@ test('every route the app has is classified, none falls through to 404', () => {
     '/search',
   ])
     assert.equal(routeFor(p).type, 'private', p);
-  for (const p of ['/nope', '/p/notakey', '/thread/garbage', '/p/x/y/z', '/blog/zz/a'])
+  for (const p of ['/nope', '/thread/garbage', '/p/x/y/z', '/blog/zz/a'])
     assert.equal(routeFor(p).type, 'notfound', p);
 });
 
@@ -200,28 +200,51 @@ test('images: only absolute https URLs; a base64 or http picture falls back to t
   assert.equal(meta.image, DEFAULT_IMAGE);
 });
 
-test('relay hints from a URL: public wss hosts only, at most two', () => {
-  assert.deepEqual(
-    safeRelayHints(
-      [
-        'ws://relay.example.com',
-        'wss://localhost',
-        'wss://127.0.0.1',
-        'wss://10.0.0.5:7777',
-        'wss://[::1]',
-        'wss://printer.local',
-        'wss://abc.onion',
-        'wss://user:pw@relay.example.com',
-        'wss://nostr.mom',
-        'not a url',
-        'wss://relay.example.com',
-        'wss://relay2.example.com/',
-        'wss://relay3.example.com',
-      ],
-      ['nostr.mom']
-    ),
-    ['wss://relay.example.com/', 'wss://relay2.example.com/']
-  );
+test('relay hints in a URL are never dialled: only the fixed pool is asked', async () => {
+  const asked: string[][] = [];
+  const lookup = createLookup({
+    relays: ['wss://pool.example.com'],
+    query: async (relays: string[]) => {
+      asked.push(relays);
+      return null;
+    },
+  });
+  const id = 'f'.repeat(64);
+  const nevent = nip19.neventEncode({
+    id,
+    relays: ['wss://127.0.0.1.nip.io', 'wss://x1.attacker.example'],
+  });
+  const nprofile = nip19.nprofileEncode({ pubkey: PK, relays: ['wss://x2.attacker.example'] });
+  const naddr = nip19.naddrEncode({
+    kind: 30311,
+    pubkey: PK,
+    identifier: 'd',
+    relays: ['wss://x3.attacker.example'],
+  });
+  for (const p of [`/thread/${nevent}`, `/p/${nprofile}`, `/thread/${naddr}`])
+    await metaFor(routeFor(p), lookup);
+  assert.ok(asked.length >= 3);
+  for (const r of asked) assert.deepEqual(r, ['wss://pool.example.com']);
+});
+
+test('NIP-05 and name profile links: 200 with the generic head, no lookup, no canonical', async () => {
+  for (const p of [
+    '/p/alice@example.com',
+    '/p/Tom',
+    '/p/_@example.com',
+    '/p/alice@example.com/friends',
+  ]) {
+    const route = routeFor(p);
+    assert.match(route.type, /^(profile|friends)-name$/, p);
+    const meta = baseMeta(route);
+    assert.equal(meta.status, 200, p);
+    assert.equal(meta.canonical, undefined, p);
+    let called = false;
+    await metaFor(route, createLookup({ relays: [], query: async () => ((called = true), null) }));
+    assert.equal(called, false, p);
+  }
+  assert.equal(baseMeta(routeFor('/p/Tom')).robots, undefined);
+  assert.equal(baseMeta(routeFor('/p/Tom/friends')).robots, 'noindex, follow');
 });
 
 test('note titles: author and opening words, links and nostr: refs taken out; a 30023 is an Article', () => {
@@ -284,6 +307,25 @@ test('lookup: cached, bounded, one request in flight, wrong events ignored, time
   assert.ok(lookup.size <= 2, 'bounded');
 });
 
+test('lookup: at most maxInflight requests at once; past that a null at once, not cached', async () => {
+  let calls = 0;
+  const lookup = createLookup({
+    relays: ['wss://r.example.com'],
+    maxInflight: 2,
+    timeoutMs: 100,
+    query: () => {
+      calls++;
+      return new Promise(() => {});
+    },
+  });
+  const f = (n: number) => ({ ids: [String(n).padStart(64, '0')], limit: 1 });
+  const pending = [lookup.get(f(1)), lookup.get(f(2))];
+  assert.equal(await lookup.get(f(3)), null);
+  assert.equal(calls, 2, 'the third never reached the relays');
+  await Promise.all(pending);
+  assert.equal(lookup.size, 0, 'neither timeouts nor refusals are cached');
+});
+
 test('lookup is skipped for a missing route, and a miss leaves the generic head', async () => {
   const lookup = createLookup({ relays: [], query: async () => null });
   const r = await metaFor(routeFor(`/p/${NPUB}`), lookup);
@@ -292,23 +334,25 @@ test('lookup is skipped for a missing route, and a miss leaves the generic head'
   assert.equal(r.meta.robots, undefined); // never noindex a real page because a relay was slow
 });
 
-test('visit log and sitemap: listed after two visits or a found lookup, bounded, escaped', () => {
-  const log = createVisitLog({ max: 3, minVisits: 2 });
-  log.record('/p/a');
-  log.record('/p/b');
-  log.record('/p/b');
+test('sitemap list: only paths a lookup found, bounded, most found first, escaped', () => {
+  const log = createVisitLog({ max: 3 });
+  log.found('/p/a');
+  log.found('/p/b');
+  log.found('/p/b');
+  assert.deepEqual(log.paths(), ['/p/b', '/p/a']);
   log.found('/p/c');
-  assert.deepEqual(log.paths().sort(), ['/p/b', '/p/c']);
-  log.record('/p/d');
-  log.record('/p/e');
+  log.found('/p/d');
   assert.equal(log.size, 3);
+  assert.ok(!log.paths().includes('/p/a'), 'least recently found dropped');
+  assert.equal('record' in log, false, 'no way to add a path without a found lookup');
   const fresh = createVisitLog();
   fresh.load([
-    [`/p/${NPUB}`, { count: 5 }],
-    [`/p/${PK}`, { count: 9 }],
-    ['/evil', { count: 9 }],
+    [`/p/${NPUB}`, 5],
+    [`/p/${PK}`, 9],
+    ['/evil', 9],
+    ['/browse', 9],
   ]);
-  assert.deepEqual(fresh.paths(), [`/p/${NPUB}`]); // only canonical paths survive a reload
+  assert.deepEqual(fresh.paths(), [`/p/${NPUB}`]); // only canonical profile/article paths survive a reload
   const xml = sitemapXml(['/blog/x/a%26b']);
   assert.ok(xml.includes('<loc>https://mynostrspace.com/</loc>'));
   assert.ok(xml.includes('<loc>https://mynostrspace.com/browse</loc>'));
@@ -394,12 +438,19 @@ test('server: Googlebot gets the profile from relays, blocked crawlers 403, priv
     assert.equal(missing.headers.get('x-robots-tag'), 'noindex');
     assert.equal((await get('/browse')).headers.get('x-robots-tag'), null);
 
+    // Requesting a made-up article as a person (curl counts as one) must not write it into the sitemap.
+    const spam = `/blog/${'9'.repeat(64)}/buy-cheap-pills-casino`;
+    for (let i = 0; i < 3; i++) await get(spam, 'curl/8.7.1');
+    const nip05 = await get('/p/alice@example.com');
+    assert.equal(nip05.status, 200);
+
     const sm = await get('/sitemap.xml');
     assert.equal(sm.status, 200);
     assert.match(sm.headers.get('content-type') ?? '', /xml/);
     const xml = await sm.text();
     assert.ok(xml.includes(`https://mynostrspace.com/p/${NPUB}</loc>`), 'found by Googlebot above');
     assert.ok(xml.includes(`https://mynostrspace.com/blog/${PK}/my-post</loc>`));
+    assert.ok(!xml.includes('casino'), 'nobody can write the sitemap by requesting a URL');
   } finally {
     srv.kill();
     await relay.close();

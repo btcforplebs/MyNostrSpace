@@ -47,29 +47,36 @@ const RELAY_CONFIG = JSON.parse(
 const RELAYS = process.env.SEO_RELAYS
   ? process.env.SEO_RELAYS.split(',').filter(Boolean)
   : RELAY_CONFIG.serverPreview;
-const BLOCKED_HOST_PARTS = [
-  ...(RELAY_CONFIG.blockedHostParts ?? []),
-  ...(RELAY_CONFIG.deadHosts ?? []),
-];
 
 const pool = new SimplePool();
 
-// Relay lookups for crawler pages: cached an hour, bounded, one request per filter in flight, 4 s cap (seo.js).
+// Relay lookups for crawler pages: only the fixed pool, cached an hour, bounded, at most 50 in flight, 4 s cap (seo.js).
 const lookup = createLookup({
   relays: RELAYS,
   query: (relays, filter) => pool.get(relays, filter, { maxWait: 4000 }),
 });
 
-// Visited profiles and articles, for sitemap.xml. SEO_STATE_FILE (optional) keeps them across restarts.
+// Profiles and articles crawlers found, for sitemap.xml. SEO_STATE_FILE (set in docker-compose.yml, on a volume)
+// keeps them across restarts and deploys: written every 10 minutes and on SIGTERM, to a temp file then renamed, so a
+// crash mid-write never leaves a torn file.
 const visits = createVisitLog();
 const STATE_FILE = process.env.SEO_STATE_FILE;
+const saveState = () => {
+  if (!STATE_FILE) return;
+  try {
+    fs.writeFileSync(`${STATE_FILE}.tmp`, JSON.stringify(visits));
+    fs.renameSync(`${STATE_FILE}.tmp`, STATE_FILE);
+  } catch (e) {
+    console.error(`[SEO] could not save ${STATE_FILE}: ${e.message}`);
+  }
+};
 if (STATE_FILE) {
   try {
     visits.load(JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')));
-  } catch {
-    /* first start: no file yet */
+  } catch (e) {
+    if (e.code !== 'ENOENT') console.error(`[SEO] could not read ${STATE_FILE}: ${e.message}`);
   }
-  setInterval(() => fs.writeFile(STATE_FILE, JSON.stringify(visits), () => {}), 600_000).unref();
+  setInterval(saveState, 600_000).unref();
 }
 let sitemapCache = { xml: '', at: 0 };
 const SITEMAP_TTL_MS = 15 * 60_000;
@@ -119,11 +126,9 @@ app.use(async (req, res) => {
   let meta = baseMeta(route);
 
   if (NOSTR_PAGES.has(route.type) && (agent === 'search' || agent === 'preview')) {
-    const r = await metaFor(route, lookup, BLOCKED_HOST_PARTS);
+    const r = await metaFor(route, lookup);
     meta = r.meta;
     if (r.found && SITEMAP_PAGES.has(route.type)) visits.found(route.canonical);
-  } else if (SITEMAP_PAGES.has(route.type) && agent === 'human' && req.method === 'GET') {
-    visits.record(route.canonical);
   }
 
   if (meta.robots) res.setHeader('X-Robots-Tag', meta.robots);
@@ -133,6 +138,7 @@ app.use(async (req, res) => {
 // Final Polish: Graceful Shutdown
 process.on('SIGTERM', () => {
   console.log('SIGTERM received. Closing pool...');
+  saveState();
   pool.close(RELAYS);
   process.exit(0);
 });

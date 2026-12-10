@@ -25,6 +25,14 @@
   "count": ["wss://relay.damus.io", "wss://relay.primal.net", "wss://antiprimal.net"],
   "film": ["wss://relay.damus.io", "wss://relay.primal.net"],
   "videoRooms": ["wss://relay.damus.io", "wss://relay.primal.net", "wss://relay.snort.social"],
+  "paper": [
+    "wss://relay.btcforplebs.com",
+    "wss://relay.damus.io",
+    "wss://relay.primal.net",
+    "wss://relay.snort.social",
+    "wss://relay.nostr.net",
+    "wss://nostr.wine"
+  ],
   "antiprimal": "wss://antiprimal.net",
   "primalCache": "wss://cache.primal.net/v1",
   "serverPreview": [

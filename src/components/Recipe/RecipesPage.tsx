@@ -8,6 +8,7 @@ import { SEO } from '../Shared/SEO';
 import { RichTextRenderer } from '../Shared/RichTextRenderer';
 import { useCustomLayout } from '../../hooks/useCustomLayout';
 import { useProfile } from '../../hooks/useProfile';
+import { RECIPE_TAGS } from '../../lib/paper/sections';
 import './RecipesPage.css';
 
 interface Recipe {
@@ -146,7 +147,7 @@ export const RecipesPage = () => {
 
     const filter: NDKFilter = {
       kinds: [30023 as number],
-      '#t': ['zapcooking', 'nostrcooking'],
+      '#t': RECIPE_TAGS,
       limit: 50,
     };
 
@@ -177,7 +178,7 @@ export const RecipesPage = () => {
 
     const filter: NDKFilter = {
       kinds: [30023 as number],
-      '#t': ['zapcooking', 'nostrcooking'],
+      '#t': RECIPE_TAGS,
       until: oldestTimestamp - 1,
       limit: 50,
     };

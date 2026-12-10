@@ -96,7 +96,7 @@ export const Navbar = () => {
           <Link to="/music">Music</Link> | <Link to="/recipes">Recipes</Link> |{' '}
           <Link to="/marketplace">Marketplace</Link> | <Link to="/livestreams">Livestreams</Link> |{' '}
           <Link to="/rooms">Rooms</Link> | <Link to="/games">Games</Link> |{' '}
-          <Link to="/badges">Badges</Link>
+          <Link to="/relays">Relays</Link> | <Link to="/badges">Badges</Link>
           {user && (
             <>
               {' '}

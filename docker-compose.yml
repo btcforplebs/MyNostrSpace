@@ -4,3 +4,11 @@ services:
     ports:
       - '6767:6767'
     restart: unless-stopped
+    environment:
+      # The sitemap's found profiles and articles, kept across restarts and deploys (seo.js, server.js).
+      - SEO_STATE_FILE=/data/seo-state.json
+    volumes:
+      - seo-state:/data
+
+volumes:
+  seo-state:

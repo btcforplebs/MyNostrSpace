@@ -79,7 +79,7 @@ test('server.js sends the headers: immutable assets, no-cache HTML, CSP everywhe
       asset.headers.get('content-security-policy'),
       SECURITY_HEADERS['Content-Security-Policy']
     );
-    const page = await get('/p/someone');
+    const page = await get('/browse'); // a known page (an unknown one is a 404 now, seo.js)
     assert.equal(page.status, 200);
     assert.equal(page.headers.get('cache-control'), 'no-cache');
     assert.equal(page.headers.get('x-content-type-options'), 'nosniff');

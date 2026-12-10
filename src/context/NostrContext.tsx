@@ -18,6 +18,8 @@ interface NostrContextType {
   isLoading: boolean;
   isConnecting: boolean;
   isFirstLoad: boolean;
+  /** ndk.signer is set (the extension or bunker answered). `user` can be set before it, for a returning visitor. */
+  signerReady: boolean;
   login: () => Promise<void>;
   loginWithNip46: (connectionString: string, opts?: { resume?: boolean }) => Promise<void>;
   logout: () => void;
@@ -82,6 +84,7 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
   const [isLoading, setIsLoading] = useState(true);
   const [isConnecting, setIsConnecting] = useState(true);
   const [isFirstLoad, setIsFirstLoad] = useState(true);
+  const [signerReady, setSignerReady] = useState(false);
 
   const updateRelays = useCallback(
     (newRelays: string[]) => {
@@ -165,6 +168,7 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
       const user = await signer.user();
       // Every sign / encrypt / decrypt first checks the extension is still on this account (nip07Guard.ts).
       ndk.signer = guardExtensionSigner(signer, user.pubkey);
+      setSignerReady(true);
       keepUser(user);
       // The profile fills in when it lands; the screens don't wait for it.
       user.fetchProfile().catch(() => {});
@@ -194,6 +198,7 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
         // localStorage.removeItem('mynostrspace_semiconnected_bunker');
         localStorage.removeItem('mynostrspace_local_key');
         ndk.signer = undefined;
+        setSignerReady(false);
 
         // Ensure NDK is connected
         console.log('Connecting to NDK relays...');
@@ -212,6 +217,7 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
         // Wrap as NDKSigner and set user
         ndk.signer = nip46Client.asSigner();
         const user = await ndk.signer.user();
+        setSignerReady(true);
 
         keepUser(user);
         user.fetchProfile().catch((err) => {
@@ -252,6 +258,7 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
   const logout = useCallback(() => {
     const pubkey = ndk.activeUser?.pubkey ?? localStorage.getItem('mynostrspace_pubkey');
     ndk.signer = undefined;
+    setSignerReady(false);
     setUser(null);
     // The session keys (removing them is also what tells this app's other tabs to reload), the signer keys incl.
     // the NIP-46 client secret (else the bunker session survives logout), and every key of the account.
@@ -271,6 +278,7 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
       user.pubkey,
       () => {
         ndk.signer = undefined;
+        setSignerReady(false);
         clearAllMessages()
           .catch(() => {})
           .finally(() => window.location.reload());
@@ -338,6 +346,7 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
       isLoading,
       isConnecting,
       isFirstLoad,
+      signerReady,
       login,
       loginWithNip46,
       logout,
@@ -350,6 +359,7 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
       isLoading,
       isConnecting,
       isFirstLoad,
+      signerReady,
       login,
       loginWithNip46,
       logout,

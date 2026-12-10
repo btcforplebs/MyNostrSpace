@@ -1,8 +1,24 @@
-# Crawlers not named here are refused (a 403 from the server, and Disallow below).
+# AI training crawlers: refused (a 403 from the server too).
+User-agent: GPTBot
+User-agent: ClaudeBot
+User-agent: anthropic-ai
+User-agent: CCBot
+User-agent: Google-Extended
+User-agent: Applebot-Extended
+User-agent: meta-externalagent
+User-agent: Bytespider
+Disallow: /
+
+# Search, AI search and link previews. Crawlers not named in this file are refused.
 User-agent: Googlebot
 User-agent: Bingbot
 User-agent: DuckDuckBot
 User-agent: Applebot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: ExaBot
 User-agent: Twitterbot
 User-agent: facebookexternalhit
 User-agent: Discordbot

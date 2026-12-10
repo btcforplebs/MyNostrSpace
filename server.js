@@ -6,8 +6,10 @@ import { SimplePool } from 'nostr-tools';
 import WebSocket from 'ws';
 import { SECURITY_HEADERS, cacheControlFor } from './security.js';
 import {
+  allowedCrawler,
   baseMeta,
   classifyUserAgent,
+  createBotLimiter,
   createLookup,
   createVisitLog,
   metaFor,
@@ -96,6 +98,23 @@ app.use((req, res, next) => {
   if (classifyUserAgent(req.headers['user-agent']) === 'blocked')
     return res.status(403).type('text/plain').send('Forbidden');
   next();
+});
+
+// Each allowed crawler family gets BOT_RATE_PER_MIN pages a minute (default 60), then a 429 with Retry-After.
+// Build assets don't count (a rendering crawler fetches them with every page); the sitemap does.
+const botLimiter = createBotLimiter({ perMinute: Number(process.env.BOT_RATE_PER_MIN) || 60 });
+app.use((req, res, next) => {
+  if (
+    req.path.startsWith('/assets/') ||
+    (/\.[a-z0-9]+$/i.test(req.path) && req.path !== '/sitemap.xml')
+  )
+    return next();
+  const crawler = allowedCrawler(req.headers['user-agent']);
+  if (!crawler) return next();
+  const r = botLimiter.hit(crawler.token);
+  if (r.ok) return next();
+  res.setHeader('Retry-After', String(r.retryAfter));
+  return res.status(429).type('text/plain').send('Too many requests');
 });
 
 // The sitemap: public pages plus the profiles and articles people open, rebuilt at most every 15 minutes.

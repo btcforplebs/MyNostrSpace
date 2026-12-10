@@ -10,6 +10,9 @@ import { finalizeEvent, generateSecretKey, getPublicKey, type Event } from 'nost
 import { nip19 } from 'nostr-tools';
 import {
   ALLOWED_CRAWLERS,
+  TRAINING_CRAWLERS,
+  allowedCrawler,
+  createBotLimiter,
   baseMeta,
   DEFAULT_IMAGE,
   classifyUserAgent,
@@ -68,10 +71,8 @@ test('crawlers: search engines and link previews allowed, every other crawler bl
     'Mozilla/5.0 (compatible; ClaudeBot/1.0; +claudebot@anthropic.com)',
     'CCBot/2.0 (https://commoncrawl.org/faq/)',
     'Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)',
-    'Mozilla/5.0 (compatible; ExaSearchBot/1.0; +https://crawler.exa.ai/)',
     'meta-externalagent/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)',
     'Mozilla/5.0 (Linux; Android 5.0) AppleWebKit/537.36 (KHTML, like Gecko) Mobile Safari/537.36 (compatible; Bytespider; spider-feedback@bytedance.com)',
-    'Mozilla/5.0 (compatible; PerplexityBot/1.0)',
     'DuckAssistBot/1.2',
     'GoogleOther',
     'Mozilla/5.0 (compatible; YandexBot/3.0)',
@@ -92,12 +93,58 @@ test('crawlers: search engines and link previews allowed, every other crawler bl
     assert.equal(classifyUserAgent(ua), 'human', ua);
 });
 
+test('AI search fetchers that link back are allowed; AI training crawlers are always blocked', () => {
+  for (const ua of [
+    'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot)',
+    'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot',
+    'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)',
+    'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Perplexity-User/1.0; +https://perplexity.ai/perplexity-user)',
+    'Mozilla/5.0 (compatible; ExaBot/1.0)',
+    'Mozilla/5.0 (compatible; ExaSearchBot/1.0; +https://crawler.exa.ai/)',
+  ])
+    assert.equal(classifyUserAgent(ua), 'search', ua);
+  assert.equal(allowedCrawler('Mozilla/5.0 (compatible; ExaSearchBot/1.0)')?.token, 'ExaBot');
+  for (const ua of [
+    'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)',
+    'Mozilla/5.0 (compatible; ClaudeBot/1.0; +claudebot@anthropic.com)',
+    'anthropic-ai',
+    'CCBot/2.0 (https://commoncrawl.org/faq/)',
+    'meta-externalagent/1.1',
+    'Bytespider',
+    'Applebot-Extended/0.1',
+    'GPTBot/1.0 (compatible; Googlebot/2.1)', // a training bot naming an allowed one is still refused
+  ]) {
+    assert.equal(classifyUserAgent(ua), 'blocked', ua);
+    assert.equal(allowedCrawler(ua), null, ua);
+  }
+});
+
+test('bot rate limit: per family, a window a minute, 429 with seconds left, bounded state', () => {
+  let t = 1_000_000;
+  const lim = createBotLimiter({ perMinute: 3, now: () => t });
+  for (let i = 0; i < 3; i++) assert.equal(lim.hit('Googlebot').ok, true);
+  t += 15_000;
+  assert.deepEqual(lim.hit('Googlebot'), { ok: false, retryAfter: 45 });
+  assert.equal(lim.hit('Bingbot').ok, true, 'families are separate');
+  t += 45_000;
+  assert.equal(lim.hit('Googlebot').ok, true, 'a new window');
+  for (let i = 0; i < 1000; i++) lim.hit(`Fake${i}`); // unknown families are never stored
+  assert.equal(lim.size, 2);
+});
+
 test('public/robots.txt is what the server sends, and names exactly the allowed crawlers', () => {
   const file = readFileSync(join(ROOT, 'public', 'robots.txt'), 'utf8');
   assert.equal(file, robotsTxt());
   const named = [...file.matchAll(/^User-agent: (.+)$/gm)].map((m) => m[1]);
-  assert.deepEqual(named, [...ALLOWED_CRAWLERS.map((c) => c.token), '*']);
+  assert.deepEqual(named, [
+    ...TRAINING_CRAWLERS.map((c) => c.token),
+    ...ALLOWED_CRAWLERS.map((c) => c.token),
+    '*',
+  ]);
+  assert.match(file, /User-agent: Bytespider\nDisallow: \/\n/); // the training group is refused
+  assert.match(file, /User-agent: Cardyb\nAllow: \/\n/);
   assert.match(file, /User-agent: \*\nDisallow: \/\n/);
+  for (const c of TRAINING_CRAWLERS) assert.ok(c.ua.test(c.token), c.token);
   // Every robots token is recognised by its own User-Agent pattern (the two halves of one list agree).
   for (const c of ALLOWED_CRAWLERS) assert.ok(c.ua.test(c.token), c.token);
 });
@@ -384,7 +431,13 @@ test('server: Googlebot gets the profile from relays, blocked crawlers 403, priv
   mkdirSync(join(dist, 'assets'));
   writeFileSync(join(dist, 'index.html'), INDEX);
   const srv = spawn(process.execPath, [join(ROOT, 'server.js')], {
-    env: { ...process.env, PORT: '0', DIST_PATH: dist, SEO_RELAYS: relay.url },
+    env: {
+      ...process.env,
+      PORT: '0',
+      DIST_PATH: dist,
+      SEO_RELAYS: relay.url,
+      BOT_RATE_PER_MIN: '20',
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   try {
@@ -421,7 +474,7 @@ test('server: Googlebot gets the profile from relays, blocked crawlers 403, priv
     assert.ok(!human.includes('I take photos'), 'people get the fixed head, no relay lookup');
     assert.ok(human.includes('rel="canonical"'));
 
-    for (const ua of ['GPTBot/1.0', 'ClaudeBot/1.0', 'AhrefsBot/7.0', 'ExaSearchBot/1.0']) {
+    for (const ua of ['GPTBot/1.0', 'ClaudeBot/1.0', 'AhrefsBot/7.0', 'CCBot/2.0']) {
       assert.equal((await get(`/p/${NPUB}`, ua)).status, 403, ua);
       assert.equal((await get('/sitemap.xml', ua)).status, 403, ua);
       const robots = await get('/robots.txt', ua);
@@ -451,6 +504,19 @@ test('server: Googlebot gets the profile from relays, blocked crawlers 403, priv
     assert.ok(xml.includes(`https://mynostrspace.com/p/${NPUB}</loc>`), 'found by Googlebot above');
     assert.ok(xml.includes(`https://mynostrspace.com/blog/${PK}/my-post</loc>`));
     assert.ok(!xml.includes('casino'), 'nobody can write the sitemap by requesting a URL');
+
+    // Rate limit: Applebot (unused above) gets 20 pages, then a 429 with Retry-After; assets, other families and
+    // people are not limited.
+    const codes: number[] = [];
+    for (let i = 0; i < 21; i++) codes.push((await get('/browse', 'Applebot/0.1')).status);
+    assert.deepEqual(codes, [...Array(20).fill(200), 429]);
+    const limited = await get('/browse', 'Applebot/0.1');
+    assert.equal(limited.status, 429);
+    const retry = Number(limited.headers.get('retry-after'));
+    assert.ok(retry >= 1 && retry <= 60, String(retry));
+    assert.equal((await get('/mynostrspace_logo.png', 'Applebot/0.1')).status, 404); // a file: not limited
+    assert.equal((await get('/browse', 'Bingbot/2.0 (compatible; bingbot/2.0)')).status, 200);
+    assert.equal((await get('/browse', CHROME)).status, 200);
   } finally {
     srv.kill();
     await relay.close();

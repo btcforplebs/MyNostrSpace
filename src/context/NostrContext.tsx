@@ -19,7 +19,7 @@ interface NostrContextType {
   isConnecting: boolean;
   isFirstLoad: boolean;
   login: () => Promise<void>;
-  loginWithNip46: (connectionString: string) => Promise<void>;
+  loginWithNip46: (connectionString: string, opts?: { resume?: boolean }) => Promise<void>;
   logout: () => void;
   relays: string[];
   updateRelays: (relays: string[]) => void;
@@ -68,7 +68,17 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
     return n;
   });
 
-  const [user, setUser] = useState<NDKUser | null>(null);
+  // A returning visitor is shown as signed in on the first frame (read-only until the extension or bunker answers),
+  // so `/` paints their home and its feeds start at once instead of after the signer round trip and a profile fetch.
+  const [user, setUser] = useState<NDKUser | null>(() => {
+    const saved = localStorage.getItem('mynostrspace_pubkey');
+    return saved && /^[0-9a-f]{64}$/.test(saved) ? ndk.getUser({ pubkey: saved }) : null;
+  });
+  // The same account again keeps the same object: effects keyed on `user` don't restart their subscriptions.
+  const keepUser = useCallback(
+    (next: NDKUser) => setUser((prev) => (prev && prev.pubkey === next.pubkey ? prev : next)),
+    []
+  );
   const [isLoading, setIsLoading] = useState(true);
   const [isConnecting, setIsConnecting] = useState(true);
   const [isFirstLoad, setIsFirstLoad] = useState(true);
@@ -155,8 +165,9 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
       const user = await signer.user();
       // Every sign / encrypt / decrypt first checks the extension is still on this account (nip07Guard.ts).
       ndk.signer = guardExtensionSigner(signer, user.pubkey);
-      await user.fetchProfile();
-      setUser(user);
+      keepUser(user);
+      // The profile fills in when it lands; the screens don't wait for it.
+      user.fetchProfile().catch(() => {});
       accountEvents(ndk, user.pubkey);
       localStorage.setItem('mynostrspace_pubkey', user.pubkey);
       // Clear any previous remote signing sessions
@@ -164,21 +175,24 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
       localStorage.removeItem('mynostrspace_local_key');
     } catch (error) {
       console.error('Login failed:', error);
+      setUser(null); // a returning visitor shown at once is not kept when the extension refuses
     }
-  }, [ndk]);
+  }, [ndk, keepUser]);
 
   const loginWithNip46 = useCallback(
-    async (connectionString: string) => {
+    async (connectionString: string, { resume = false } = {}) => {
       try {
         console.log('=== Starting NIP-46 login ===');
         console.log('Connection string:', connectionString);
 
-        // Clear previous state
-        localStorage.removeItem('mynostrspace_pubkey');
+        // Clear previous state (a resumed session keeps showing its account while the bunker reconnects)
+        if (!resume) {
+          localStorage.removeItem('mynostrspace_pubkey');
+          setUser(null);
+        }
         // Do NOT clear the bunker string yet, in case we fail transiently and want to retry on reload
         // localStorage.removeItem('mynostrspace_semiconnected_bunker');
         localStorage.removeItem('mynostrspace_local_key');
-        setUser(null);
         ndk.signer = undefined;
 
         // Ensure NDK is connected
@@ -199,13 +213,10 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
         ndk.signer = nip46Client.asSigner();
         const user = await ndk.signer.user();
 
-        try {
-          await user.fetchProfile();
-        } catch (err) {
+        keepUser(user);
+        user.fetchProfile().catch((err) => {
           console.warn('Failed to fetch profile during login, proceeding anyway:', err);
-        }
-
-        setUser(user);
+        });
         accountEvents(ndk, user.pubkey);
         localStorage.setItem('mynostrspace_pubkey', user.pubkey);
 
@@ -223,6 +234,11 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
         console.log('NIP-46 login complete for:', user.pubkey);
       } catch (error) {
         console.error('NIP-46 Login failed:', error);
+        if (resume) {
+          // Same end state as before: the resumed account isn't kept without its signer.
+          localStorage.removeItem('mynostrspace_pubkey');
+          setUser(null);
+        }
         alert(
           'Failed to connect to remote signer: ' +
             (error instanceof Error ? error.message : String(error))
@@ -230,7 +246,7 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
         throw error;
       }
     },
-    [ndk]
+    [ndk, keepUser]
   );
 
   const logout = useCallback(() => {
@@ -275,7 +291,7 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
       // Handle NIP-46 Reconnection
       const reconnectNip46 = async () => {
         try {
-          await loginWithNip46(savedBunker);
+          await loginWithNip46(savedBunker, { resume: true });
         } catch (err) {
           console.error('Auto-login w/ NIP-46 failed:', err);
         } finally {
@@ -302,6 +318,8 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
             setTimeout(checkAndLogin, 250);
           } else {
             console.warn('Nostr extension not found after polling.');
+            // Same end state as before: no extension, no signed-in screen.
+            setUser(null);
             setIsLoading(false);
           }
         }

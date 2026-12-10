@@ -7,6 +7,8 @@ import { SEO } from '../Shared/SEO';
 import { useCustomLayout } from '../../hooks/useCustomLayout';
 import { BlogEditor } from '../Home/BlogEditor';
 import './BlogsPage.css';
+import { getProfile, wantProfiles } from '../../hooks/profileCache';
+import { saveItems, snapKey, snapshotItems } from '../../lib/requests/snapshotNdk';
 
 interface BlogArticle {
   id: string;
@@ -22,11 +24,34 @@ interface BlogArticle {
   };
 }
 
+const BLOGS_SNAP = snapKey('blogs');
+const optStr = (v: unknown) => v === undefined || typeof v === 'string';
+const isArticle = (v: unknown): v is BlogArticle => {
+  const a = v as BlogArticle;
+  return (
+    !!a &&
+    typeof a.id === 'string' &&
+    typeof a.pubkey === 'string' &&
+    typeof a.identifier === 'string' &&
+    typeof a.title === 'string' &&
+    typeof a.publishedAt === 'number' &&
+    optStr(a.summary) &&
+    (a.image === undefined || (typeof a.image === 'string' && /^https?:\/\//.test(a.image))) &&
+    (a.authorProfile === undefined ||
+      (typeof a.authorProfile === 'object' &&
+        optStr(a.authorProfile.name) &&
+        optStr(a.authorProfile.picture)))
+  );
+};
+
 export const BlogsPage = () => {
   const { ndk, user: loggedInUser } = useNostr();
   const { layoutCss } = useCustomLayout(loggedInUser?.pubkey);
-  const [articles, setArticles] = useState<BlogArticle[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Last visit's articles on the first frame (lib/requests/screenSnapshot.ts); the relays replace them.
+  const [articles, setArticles] = useState<BlogArticle[]>(() =>
+    snapshotItems(BLOGS_SNAP, isArticle)
+  );
+  const [loading, setLoading] = useState(() => articles.length === 0);
   const [isBlogEditorOpen, setIsBlogEditorOpen] = useState(false);
   const fetchedProfilesRef = useRef<Set<string>>(new Set());
 
@@ -40,9 +65,9 @@ export const BlogsPage = () => {
       if (fetchedProfilesRef.current.has(pubkey)) return;
       fetchedProfilesRef.current.add(pubkey);
 
-      const user = ndk.getUser({ pubkey });
-      user
-        .fetchProfile({ cacheUsage: NDKSubscriptionCacheUsage.CACHE_FIRST })
+      // One batched kind 0 ask for every author (profileCache), not one fetch each.
+      wantProfiles(ndk, [pubkey])
+        .then(() => getProfile(pubkey))
         .then((profile) => {
           if (profile) {
             setArticles((prev) =>
@@ -71,7 +96,6 @@ export const BlogsPage = () => {
     };
 
     const fetchArticles = async () => {
-      setLoading(true);
       try {
         const filter: NDKFilter = {
           kinds: [30023],
@@ -140,6 +164,8 @@ export const BlogsPage = () => {
       if (sub) sub.stop();
     };
   }, [ndk]);
+
+  useEffect(() => saveItems(BLOGS_SNAP, articles.slice(0, 30)), [articles]);
 
   return (
     <div className="home-page-container bp-page-container">

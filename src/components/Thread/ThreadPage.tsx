@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef, memo, useLayoutEffect } from 'react';
+import { saveSnapshot, snapKey, snapshotEvents } from '../../lib/requests/snapshotNdk';
 import { useParams, Link } from 'react-router-dom';
 import { useNostr } from '../../context/NostrContext';
 import type NDK from '@nostr-dev-kit/ndk';
@@ -129,18 +130,28 @@ const ThreadItemRow = memo(
   }
 );
 
+const threadSnap = (eventId: string) => snapKey(`thread:${eventId}`);
+
 export const ThreadPage = () => {
   const { eventId } = useParams();
   const { ndk } = useNostr();
-  const [rootEvent, setRootEvent] = useState<NDKEvent | null>(null);
-  const [replies, setReplies] = useState<NDKEvent[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Last visit's thread on the first frame (lib/requests/screenSnapshot.ts): [shown note, ...replies]. The relays'
+  // answer replaces it as before.
+  const [held] = useState(() => (eventId ? snapshotEvents(ndk, threadSnap(eventId)) : []));
+  const [rootEvent, setRootEvent] = useState<NDKEvent | null>(() => held[0] ?? null);
+  const [replies, setReplies] = useState<NDKEvent[]>(() => held.slice(1));
+  const [loading, setLoading] = useState(() => held.length === 0);
   const [error, setError] = useState<string | null>(null);
   const [isBlocked, setIsBlocked] = useState(false);
   const [loadingReplies, setLoadingReplies] = useState(false);
   const [highlightedEventId, setHighlightedEventId] = useState<string | null>(null);
   const [prevEventId, setPrevEventId] = useState(eventId);
-  const repliesRef = useRef<Map<string, NDKEvent>>(new Map());
+  const repliesRef = useRef<Map<string, NDKEvent>>(new Map(held.slice(1).map((e) => [e.id, e])));
+
+  useEffect(() => {
+    if (eventId && rootEvent && !isBlocked)
+      saveSnapshot(threadSnap(eventId), [rootEvent, ...replies.slice(0, 40)]);
+  }, [eventId, rootEvent, replies, isBlocked]);
 
   // Reset state during render when eventId changes (props-from-state pattern)
   if (eventId !== prevEventId) {

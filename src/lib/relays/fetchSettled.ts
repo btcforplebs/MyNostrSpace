@@ -18,6 +18,9 @@ export const FETCH_MAX_WAIT_MS = 8000;
 export interface SettledOptions extends NDKSubscriptionOptions {
   /** Events that arrive after the answer settled. */
   onLate?: (event: NDKEvent) => void;
+  /** Every event as it arrives, before and after settling (newest copy per key), so a screen can paint the first
+   *  answer instead of waiting for the settle. */
+  onEvent?: (event: NDKEvent) => void;
   maxWait?: number;
 }
 
@@ -27,7 +30,7 @@ export function fetchEventsSettled(
   opts: SettledOptions = {},
   relaySet?: NDKRelaySet
 ): Promise<Set<NDKEvent>> {
-  const { onLate, maxWait = FETCH_MAX_WAIT_MS, ...subOpts } = opts;
+  const { onLate, onEvent, maxWait = FETCH_MAX_WAIT_MS, ...subOpts } = opts;
   return new Promise((resolve) => {
     const events = new Map<string, NDKEvent>();
     let settled = false;
@@ -48,7 +51,7 @@ export function fetchEventsSettled(
       if (settled) return;
       settled = true;
       resolve(new Set(events.values()));
-      if (!onLate) finish();
+      if (!onLate && !onEvent) finish();
     };
     const cap = setTimeout(() => {
       settle();
@@ -69,11 +72,12 @@ export function fetchEventsSettled(
       const had = events.get(key);
       if (had && (had.created_at ?? 0) >= (event.created_at ?? 0)) return;
       events.set(key, event);
+      onEvent?.(event);
       if (settled) onLate?.(event);
     });
     sub.on('eose', () => {
       settle();
-      if (onLate) finish();
+      if (onLate || onEvent) finish();
     });
     const eoseReceived = sub.eoseReceived.bind(sub);
     sub.eoseReceived = (relay: NDKRelay) => {

@@ -1,4 +1,6 @@
 import { useEffect, useState, useRef, useCallback, memo } from 'react';
+import { getProfile, wantProfiles } from '../../hooks/profileCache';
+import { saveItems, snapKey, snapshotItems } from '../../lib/requests/snapshotNdk';
 import { useSubscriptionScope } from '../../hooks/useSubscriptionScope';
 import { Link } from 'react-router-dom';
 import { useNostr } from '../../context/NostrContext';
@@ -22,6 +24,23 @@ interface VideoFile {
 }
 
 const BLOCKED_TAGS = ['nsfw', 'explicit', 'porn', 'xxx', 'content-warning'];
+
+const VIDEOS_SNAP = snapKey('videos');
+const httpUrl = (u: unknown) => typeof u === 'string' && /^https?:\/\//.test(u);
+const isVideoFile = (v: unknown): v is VideoFile => {
+  const x = v as VideoFile;
+  return (
+    !!x &&
+    typeof x.id === 'string' &&
+    typeof x.pubkey === 'string' &&
+    httpUrl(x.url) &&
+    typeof x.title === 'string' &&
+    typeof x.created_at === 'number' &&
+    (x.thumbnail === undefined || httpUrl(x.thumbnail)) &&
+    (x.mime === undefined || typeof x.mime === 'string') &&
+    (x.authorName === undefined || typeof x.authorName === 'string')
+  );
+};
 
 // Memoized video card component to prevent unnecessary re-renders
 const VideoCard = memo(
@@ -61,8 +80,9 @@ export const VideosPage = () => {
   const { ndk, user: loggedInUser } = useNostr();
   const track = useSubscriptionScope();
   const { layoutCss } = useCustomLayout(loggedInUser?.pubkey);
-  const [videos, setVideos] = useState<VideoFile[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Last visit's videos on the first frame (lib/requests/screenSnapshot.ts); the relays add to them.
+  const [videos, setVideos] = useState<VideoFile[]>(() => snapshotItems(VIDEOS_SNAP, isVideoFile));
+  const [loading, setLoading] = useState(() => videos.length === 0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [selectedVideo, setSelectedVideo] = useState<VideoFile | null>(null);
   const [hasMore, setHasMore] = useState(true);
@@ -260,57 +280,30 @@ export const VideosPage = () => {
         videoBufferRef.current.push(video);
         if (!isUpdatePendingRef.current) {
           isUpdatePendingRef.current = true;
-          setTimeout(processBuffer, 300);
+          setTimeout(processBuffer, 50); // a short batch window, not a 300 ms wait before the first video
         }
 
-        // Defer profile fetching to avoid blocking
-        if (typeof requestIdleCallback !== 'undefined') {
-          requestIdleCallback(() => {
-            ndk
-              ?.getUser({ pubkey: event.pubkey })
-              .fetchProfile()
-              .then((profile) => {
-                setVideos((prev) =>
-                  prev.map((v) =>
-                    v.pubkey === event.pubkey && !v.authorName
-                      ? {
-                          ...v,
-                          authorName:
-                            profile?.name ||
-                            profile?.displayName ||
-                            profile?.nip05 ||
-                            event.pubkey.slice(0, 8),
-                        }
-                      : v
-                  )
-                );
-              })
-              .catch(() => {});
-          });
-        } else {
-          // Fallback for browsers without requestIdleCallback
-          setTimeout(() => {
-            ndk
-              ?.getUser({ pubkey: event.pubkey })
-              .fetchProfile()
-              .then((profile) => {
-                setVideos((prev) =>
-                  prev.map((v) =>
-                    v.pubkey === event.pubkey && !v.authorName
-                      ? {
-                          ...v,
-                          authorName:
-                            profile?.name ||
-                            profile?.displayName ||
-                            profile?.nip05 ||
-                            event.pubkey.slice(0, 8),
-                        }
-                      : v
-                  )
-                );
-              })
-              .catch(() => {});
-          }, 100);
+        // Byline from the shared batched kind 0 ask (profileCache), not one profile fetch per video.
+        if (ndk) {
+          const named = () => {
+            const profile = getProfile(event.pubkey);
+            if (!profile) return;
+            setVideos((prev) =>
+              prev.map((v) =>
+                v.pubkey === event.pubkey && !v.authorName
+                  ? {
+                      ...v,
+                      authorName:
+                        profile.name ||
+                        profile.displayName ||
+                        profile.nip05 ||
+                        event.pubkey.slice(0, 8),
+                    }
+                  : v
+              )
+            );
+          };
+          wantProfiles(ndk, [event.pubkey]).then(named, () => {});
         }
       }
     },
@@ -319,8 +312,6 @@ export const VideosPage = () => {
 
   useEffect(() => {
     if (!ndk) return;
-
-    setLoading(true);
 
     const filter: NDKFilter = {
       kinds: [1],
@@ -345,6 +336,8 @@ export const VideosPage = () => {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ndk, handleEvent]);
+
+  useEffect(() => saveItems(VIDEOS_SNAP, videos.slice(0, 40)), [videos]);
 
   const handleLoadMore = useCallback(async () => {
     if (!ndk || videos.length === 0 || loadingMore || fetchingRef.current || !hasMore) return;

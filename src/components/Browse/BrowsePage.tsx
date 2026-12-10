@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useNostr } from '../../context/NostrContext';
-import { NDKEvent, type NDKFilter } from '@nostr-dev-kit/ndk';
+import { NDKEvent } from '@nostr-dev-kit/ndk';
 import { Navbar } from '../Shared/Navbar';
 import { isBlockedUser, hasBlockedKeyword } from '../../utils/blockedUsers';
 import '../Landing/LandingPage.css'; // Reuse Landing Page CSS directly
 import { fetchEventsSettled } from '../../lib/relays/fetchSettled';
+import { getProfile, wantProfiles } from '../../hooks/profileCache';
+import { saveSnapshot, snapKey, snapshotEvents } from '../../lib/requests/snapshotNdk';
 import './BrowsePage.css'; // Additional overrides if needed
 
 interface BrowseProfile {
@@ -115,75 +117,141 @@ const NoteMedia = ({ content }: { content: string }) => {
   return null;
 };
 
+/** Up to 8 people with a name or picture, newest kind 0 first, blocked ones out. */
+function peopleFrom(profileEvents: Iterable<NDKEvent>): BrowseProfile[] {
+  const uniquePubkeys = new Set<string>();
+  const processedProfiles: BrowseProfile[] = [];
+  const sortedProfiles = Array.from(profileEvents).sort(
+    (a, b) => (b.created_at || 0) - (a.created_at || 0)
+  );
+  for (const event of sortedProfiles) {
+    if (uniquePubkeys.has(event.pubkey) || isBlockedUser(event.pubkey)) continue;
+    uniquePubkeys.add(event.pubkey);
+    try {
+      const content = JSON.parse(event.content);
+      if (!content.name && !content.picture && !content.display_name) continue;
+      if (
+        hasBlockedKeyword(content.about || '') ||
+        hasBlockedKeyword(content.name || '') ||
+        hasBlockedKeyword(content.display_name || '')
+      )
+        continue;
+      processedProfiles.push({
+        pubkey: event.pubkey,
+        name: content.name || content.display_name,
+        picture: content.picture,
+      });
+    } catch {
+      /* ignore */
+    }
+    if (processedProfiles.length >= 8) break; // Limit to 8 for 4x2 grid
+  }
+  return processedProfiles;
+}
+
+/** Top-level notes, newest first, blocked ones out, at most 20. */
+function notesFrom(noteEvents: Iterable<NDKEvent>): NDKEvent[] {
+  return Array.from(noteEvents)
+    .filter(
+      (event) =>
+        !event.tags.some((tag) => tag[0] === 'e') &&
+        !isBlockedUser(event.pubkey) &&
+        !hasBlockedKeyword(event.content)
+    )
+    .sort((a, b) => (b.created_at || 0) - (a.created_at || 0))
+    .slice(0, 20);
+}
+
+const PEOPLE_SNAP = snapKey('browse-people');
+const NOTES_SNAP = snapKey('browse-notes');
+
 export const BrowsePage = () => {
   const { ndk } = useNostr();
-  const [profiles, setProfiles] = useState<BrowseProfile[]>([]);
-  const [recentNotes, setRecentNotes] = useState<NDKEvent[]>([]);
+  // Last visit's people and notes on the first frame (lib/requests/screenSnapshot.ts); the relays replace them.
+  const [peopleEvents, setPeopleEvents] = useState<NDKEvent[]>(() =>
+    snapshotEvents(ndk, PEOPLE_SNAP)
+  );
+  const [recentNotes, setRecentNotes] = useState<NDKEvent[]>(() => snapshotEvents(ndk, NOTES_SNAP));
   const [loading, setLoading] = useState(true);
+  const [, setProfilesIn] = useState(0); // re-render when the bylines' batch lands
+  const profiles = peopleFrom(peopleEvents);
+  const heldRef = useRef({ people: peopleEvents, notes: recentNotes });
 
   useEffect(() => {
     if (!ndk) return;
-
-    const fetchData = async () => {
-      setLoading(true);
-      try {
-        // 1. Fetch Profiles (Kind 0)
-        const profileEvents = await fetchEventsSettled(ndk, { kinds: [0], limit: 50 });
-        const uniquePubkeys = new Set();
-        const processedProfiles: BrowseProfile[] = [];
-        const sortedProfiles = Array.from(profileEvents).sort(
-          (a, b) => (b.created_at || 0) - (a.created_at || 0)
-        );
-
-        for (const event of sortedProfiles) {
-          if (uniquePubkeys.has(event.pubkey) || isBlockedUser(event.pubkey)) continue;
-          uniquePubkeys.add(event.pubkey);
-          try {
-            const content = JSON.parse(event.content);
-            if (!content.name && !content.picture && !content.display_name) continue;
-            if (
-              hasBlockedKeyword(content.about || '') ||
-              hasBlockedKeyword(content.name || '') ||
-              hasBlockedKeyword(content.display_name || '')
-            )
-              continue;
-            processedProfiles.push({
-              pubkey: event.pubkey,
-              name: content.name || content.display_name,
-              picture: content.picture,
-            });
-          } catch {
-            /* ignore */
-          }
-          if (processedProfiles.length >= 8) break; // Limit to 8 for 4x2 grid
+    let alive = true;
+    const keepPeople = (evs: Iterable<NDKEvent>) => {
+      if (!alive) return;
+      const list = Array.from(evs);
+      const shown = peopleFrom(list);
+      const kept = list.filter((e) => shown.some((p) => p.pubkey === e.pubkey));
+      setPeopleEvents(kept);
+      saveSnapshot(PEOPLE_SNAP, kept);
+    };
+    const keepNotes = (evs: Iterable<NDKEvent>) => {
+      if (!alive) return;
+      const notes = notesFrom(evs);
+      setRecentNotes(notes);
+      saveSnapshot(NOTES_SNAP, notes);
+      // Bylines in one batched ask; the notes don't wait for them.
+      wantProfiles(
+        ndk,
+        notes.map((n) => n.pubkey)
+      ).then(() => {
+        if (alive) {
+          setProfilesIn((v) => v + 1);
+          saveSnapshot(NOTES_SNAP, notes);
         }
-        setProfiles(processedProfiles);
-
-        // 2. Fetch "Popular" Notes (Kind 1, filtered for top-level)
-        const noteFilter: NDKFilter = { kinds: [1], limit: 100 };
-        const noteEvents = await fetchEventsSettled(ndk, noteFilter);
-
-        const notesArray = Array.from(noteEvents)
-          .filter(
-            (event) =>
-              !event.tags.some((tag) => tag[0] === 'e') &&
-              !isBlockedUser(event.pubkey) &&
-              !hasBlockedKeyword(event.content)
-          )
-          .sort((a, b) => (b.created_at || 0) - (a.created_at || 0))
-          .slice(0, 20);
-
-        await Promise.all(notesArray.map((n) => n.author.fetchProfile()));
-
-        setRecentNotes(notesArray);
-      } catch (err) {
-        console.error('Browse fetch failed', err);
-      } finally {
-        setLoading(false);
-      }
+      });
     };
 
-    fetchData();
+    // Both asks at once (they used to go one after the other, and the notes then waited on every author's profile).
+    // Each list repaints once a frame as events arrive, from the first relay on; the settle only ends `loading`.
+    // Held (snapshot) entries stay in the running until newer ones push them out, so the list doesn't shrink to the
+    // first relay's one note and grow back.
+    const people = new Map(heldRef.current.people.map((e) => [e.id, e]));
+    const notes = new Map(heldRef.current.notes.map((e) => [e.id, e]));
+    let raf: number | null = null;
+    let dirtyPeople = false;
+    let dirtyNotes = false;
+    const flush = () => {
+      raf = null;
+      if (dirtyPeople) keepPeople(people.values());
+      if (dirtyNotes) keepNotes(notes.values());
+      dirtyPeople = dirtyNotes = false;
+    };
+    const later = () => {
+      if (raf === null) raf = requestAnimationFrame(flush);
+    };
+    const p1 = fetchEventsSettled(
+      ndk,
+      { kinds: [0], limit: 50 },
+      {
+        onEvent: (e) => {
+          people.set(e.id, e);
+          dirtyPeople = true;
+          later();
+        },
+      }
+    );
+    const p2 = fetchEventsSettled(
+      ndk,
+      { kinds: [1], limit: 100 },
+      {
+        onEvent: (e) => {
+          notes.set(e.id, e);
+          dirtyNotes = true;
+          later();
+        },
+      }
+    );
+    Promise.all([p1, p2])
+      .catch((err) => console.error('Browse fetch failed', err))
+      .finally(() => alive && setLoading(false));
+    return () => {
+      alive = false;
+      if (raf !== null) cancelAnimationFrame(raf);
+    };
   }, [ndk]);
 
   return (
@@ -276,7 +344,9 @@ export const BrowsePage = () => {
                       {new Date((note.created_at || 0) * 1000).toLocaleDateString()}
                     </span>
                     <Link to={`/p/${note.pubkey}`} className="feed-author">
-                      {note.author.profile?.name || note.pubkey.slice(0, 8)}
+                      {getProfile(note.pubkey)?.name ||
+                        note.author.profile?.name ||
+                        note.pubkey.slice(0, 8)}
                     </Link>
                   </div>
                   <div className="feed-content">

@@ -1,4 +1,6 @@
 import { useEffect, useState, useRef, useCallback, memo } from 'react';
+import { getProfile, wantProfiles } from '../../hooks/profileCache';
+import { saveItems, snapKey, snapshotItems } from '../../lib/requests/snapshotNdk';
 import { useSubscriptionScope } from '../../hooks/useSubscriptionScope';
 import { Link } from 'react-router-dom';
 import { useNostr } from '../../context/NostrContext';
@@ -17,6 +19,21 @@ interface PhotoFile {
   authorName?: string;
   created_at: number;
 }
+
+const PHOTOS_SNAP = snapKey('photos');
+const isPhotoFile = (v: unknown): v is PhotoFile => {
+  const p = v as PhotoFile;
+  return (
+    !!p &&
+    typeof p.id === 'string' &&
+    typeof p.pubkey === 'string' &&
+    typeof p.url === 'string' &&
+    /^https?:\/\//.test(p.url) &&
+    typeof p.title === 'string' &&
+    typeof p.created_at === 'number' &&
+    (p.authorName === undefined || typeof p.authorName === 'string')
+  );
+};
 
 // Memoized photo card component to prevent unnecessary re-renders
 const PhotoCard = memo(
@@ -51,8 +68,9 @@ export const PhotosPage = () => {
   const { ndk, user: loggedInUser } = useNostr();
   const track = useSubscriptionScope();
   const { layoutCss } = useCustomLayout(loggedInUser?.pubkey);
-  const [photos, setPhotos] = useState<PhotoFile[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Last visit's photos on the first frame (lib/requests/screenSnapshot.ts); the relays add to them.
+  const [photos, setPhotos] = useState<PhotoFile[]>(() => snapshotItems(PHOTOS_SNAP, isPhotoFile));
+  const [loading, setLoading] = useState(() => photos.length === 0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [selectedPhoto, setSelectedPhoto] = useState<PhotoFile | null>(null);
   const [hasMore, setHasMore] = useState(true);
@@ -180,57 +198,30 @@ export const PhotosPage = () => {
           photoBufferRef.current.push(photo);
           if (!isUpdatePendingRef.current) {
             isUpdatePendingRef.current = true;
-            setTimeout(processBuffer, 300);
+            setTimeout(processBuffer, 50); // a short batch window, not a 300 ms wait before the first photo
           }
 
-          // Defer profile fetching to avoid blocking
-          if (typeof requestIdleCallback !== 'undefined') {
-            requestIdleCallback(() => {
-              ndk
-                ?.getUser({ pubkey: event.pubkey })
-                .fetchProfile()
-                .then((profile) => {
-                  setPhotos((prev) =>
-                    prev.map((p) =>
-                      p.pubkey === event.pubkey && !p.authorName
-                        ? {
-                            ...p,
-                            authorName:
-                              profile?.name ||
-                              profile?.displayName ||
-                              profile?.nip05 ||
-                              event.pubkey.slice(0, 8),
-                          }
-                        : p
-                    )
-                  );
-                })
-                .catch(() => {});
-            });
-          } else {
-            // Fallback for browsers without requestIdleCallback
-            setTimeout(() => {
-              ndk
-                ?.getUser({ pubkey: event.pubkey })
-                .fetchProfile()
-                .then((profile) => {
-                  setPhotos((prev) =>
-                    prev.map((p) =>
-                      p.pubkey === event.pubkey && !p.authorName
-                        ? {
-                            ...p,
-                            authorName:
-                              profile?.name ||
-                              profile?.displayName ||
-                              profile?.nip05 ||
-                              event.pubkey.slice(0, 8),
-                          }
-                        : p
-                    )
-                  );
-                })
-                .catch(() => {});
-            }, 100);
+          // Byline from the shared batched kind 0 ask (profileCache), not one profile fetch per photo.
+          if (ndk) {
+            const named = () => {
+              const profile = getProfile(event.pubkey);
+              if (!profile) return;
+              setPhotos((prev) =>
+                prev.map((p) =>
+                  p.pubkey === event.pubkey && !p.authorName
+                    ? {
+                        ...p,
+                        authorName:
+                          profile.name ||
+                          profile.displayName ||
+                          profile.nip05 ||
+                          event.pubkey.slice(0, 8),
+                      }
+                    : p
+                )
+              );
+            };
+            wantProfiles(ndk, [event.pubkey]).then(named, () => {});
           }
         }
       }
@@ -240,8 +231,6 @@ export const PhotosPage = () => {
 
   useEffect(() => {
     if (!ndk) return;
-
-    setLoading(true);
 
     const filter: NDKFilter = {
       kinds: [1],
@@ -265,6 +254,8 @@ export const PhotosPage = () => {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ndk, handleEvent]);
+
+  useEffect(() => saveItems(PHOTOS_SNAP, photos.slice(0, 40)), [photos]);
 
   const handleLoadMore = useCallback(async () => {
     if (!ndk || photos.length === 0 || loadingMore || fetchingRef.current || !hasMore) return;

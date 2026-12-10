@@ -20,6 +20,8 @@ interface CacheEntry {
   profile: ExtendedProfile | null;
   subscribers: Set<Subscriber>;
   fetchPromise: Promise<void> | null;
+  /** From a screen snapshot (lib/requests/screenSnapshot.ts): shown at once, still asked from the relays. */
+  seeded?: boolean;
 }
 
 // Singleton cache for profiles
@@ -91,6 +93,7 @@ async function fetchProfileBatch(ndk: NDK, pubkeys: string[]): Promise<void> {
     const entry = cache.get(ev.pubkey);
     if (entry) {
       entry.profile = user.profile as ExtendedProfile;
+      entry.seeded = false;
       notifySubscribers(entry);
     } else {
       cache.set(ev.pubkey, {
@@ -113,7 +116,10 @@ function batcherFor(ndk: NDK): ProfileBatcher {
   if (!b) {
     b = profileBatcher({
       fetch: (pubkeys) => fetchProfileBatch(ndk, pubkeys),
-      has: (pk) => !!cache.get(pk)?.profile,
+      has: (pk) => {
+        const e = cache.get(pk);
+        return !!e?.profile && !e.seeded;
+      },
     });
     batchers.set(ndk, b);
   }
@@ -154,11 +160,25 @@ function notifySubscribers(entry: CacheEntry): void {
   });
 }
 
+/** A snapshot's byline (name + picture) shown until the relays answer; never replaces a profile already held. */
+export function seedProfile(pubkey: string, profile: ExtendedProfile): void {
+  const entry = cache.get(pubkey);
+  if (entry?.profile) return;
+  if (entry) {
+    entry.profile = profile;
+    entry.seeded = true;
+    notifySubscribers(entry);
+  } else {
+    cache.set(pubkey, { profile, subscribers: new Set(), fetchPromise: null, seeded: true });
+  }
+}
+
 // Update cache when user publishes their own profile
 export function updateCachedProfile(pubkey: string, profile: ExtendedProfile): void {
   const entry = cache.get(pubkey);
   if (entry) {
     entry.profile = profile;
+    entry.seeded = false;
     notifySubscribers(entry);
   } else {
     cache.set(pubkey, {

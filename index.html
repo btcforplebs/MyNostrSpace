@@ -21,7 +21,10 @@
   </head>
 
   <body>
-    <div id="root"></div>
+    <!-- Shown until the first route's chunk is in (src/main.tsx renders in a transition); React replaces it. -->
+    <div id="root">
+      <div style="display: flex; justify-content: center; align-items: center; min-height: 60vh; color: #666; font: 0.9rem sans-serif">Loading…</div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

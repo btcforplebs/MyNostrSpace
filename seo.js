@@ -130,6 +130,11 @@ export const STATIC_PAGES = {
   },
   '/rooms': { title: 'Rooms', description: 'Chat rooms and apps on MyNostrSpace.', sitemap: true },
   '/games': { title: 'Games', description: 'Games to play on MyNostrSpace.', sitemap: true },
+  '/relays': {
+    title: 'Relays',
+    description: 'Read a Nostr relay laid out as a newspaper.',
+    sitemap: true,
+  },
 };
 
 /** Public pages whose text comes from elsewhere but that have no relay lookup here: generic text, a canonical URL. */

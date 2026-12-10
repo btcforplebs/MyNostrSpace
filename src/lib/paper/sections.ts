@@ -25,13 +25,13 @@ export type SectionId =
 
 /** Page order, with each section's newspaper name. */
 export const SECTIONS: { id: SectionId; title: string }[] = [
-  { id: 'news', title: 'News & Notes' },
+  { id: 'news', title: 'Notes & Dispatches' },
   { id: 'features', title: 'Features' },
-  { id: 'photos', title: 'Photos' },
-  { id: 'video', title: 'Video' },
-  { id: 'events', title: 'Events' },
-  { id: 'recipes', title: 'Recipes' },
   { id: 'classifieds', title: 'Classifieds' },
+  { id: 'recipes', title: 'Kitchen' },
+  { id: 'photos', title: 'Photographs' },
+  { id: 'video', title: 'Moving Pictures' },
+  { id: 'events', title: 'Calendar' },
 ];
 
 /** The tags RecipesPage reads recipes by (kind 30023). */

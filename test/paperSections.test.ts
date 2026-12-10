@@ -154,7 +154,7 @@ test('a note that is mostly a blob (base64, keys) is not printed as news', () =>
 test('every section is asked for and printed in a fixed order', () => {
   assert.deepEqual(
     SECTIONS.map((s) => s.id),
-    ['news', 'features', 'photos', 'video', 'events', 'recipes', 'classifieds']
+    ['news', 'features', 'classifieds', 'recipes', 'photos', 'video', 'events']
   );
   for (const k of [1, 20, 21, 22, 30023, 30402, 31922, 31923, 34235, 34236])
     assert.ok(PAPER_KINDS.includes(k), `kind ${k}`);

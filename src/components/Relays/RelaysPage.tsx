@@ -67,7 +67,7 @@ export const RelaysPage = () => {
         <Navbar />
         <div className="np-content">
           <form className="np-picker" onSubmit={onSubmit} aria-label="Choose a relay">
-            <label htmlFor="np-pick">Read relay</label>
+            <label htmlFor="np-pick">Choose your paper</label>
             <select
               id="np-pick"
               value={url && PICKS.includes(url) ? url : ''}
@@ -86,7 +86,7 @@ export const RelaysPage = () => {
               inputMode="url"
               autoComplete="off"
               spellCheck={false}
-              placeholder="relay.example.com"
+              placeholder="wss://…"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               aria-label="Relay address"
@@ -185,13 +185,13 @@ const RelayPaper = ({ url }: { url: string }) => {
     <div className="np-paper" ref={paperRef}>
       <header className="np-masthead">
         <div className="np-dateline">
-          <span>{today}</span>
+          <span>{today} · Price: Free</span>
           <span className={`np-status np-status-${status}`}>{STATUS_TEXT[status]}</span>
           <span className="np-host">{hostOf(url)}</span>
         </div>
         <div className="np-nameplate">
           {info.icon && <img className="np-icon" src={info.icon} alt="" />}
-          <h1>{name}</h1>
+          <h1>The {name} Gazette</h1>
         </div>
         {info.description && <p className="np-tagline">{clip(info.description, 220)}</p>}
         <div className="np-rule" />
@@ -199,7 +199,7 @@ const RelayPaper = ({ url }: { url: string }) => {
 
       {desk.held.length > 0 && (
         <button type="button" className="np-held" onClick={onShowHeld}>
-          {desk.held.length} new {desk.held.length === 1 ? 'story' : 'stories'}
+          Extra! {desk.held.length} new {desk.held.length === 1 ? 'story' : 'stories'}
           <span className="np-held-where">
             {SECTIONS.filter((s) => waiting.has(s.id))
               .map((s) => `${s.title} ${waiting.get(s.id)}`)
@@ -211,15 +211,20 @@ const RelayPaper = ({ url }: { url: string }) => {
       {printedCount === 0 && (
         <p className="np-empty">
           {status === 'failed'
-            ? 'This relay isn’t answering. Try another one.'
+            ? 'The presses jammed. This relay didn’t answer.'
             : status === 'live'
-              ? 'Nothing to print from this relay yet.'
-              : 'Fetching today’s edition…'}
+              ? 'No edition today. This relay has nothing to print yet.'
+              : 'Stopping the presses…'}
         </p>
       )}
 
       {lead && (
-        <Lead story={lead} profile={profiles.get(lead.event.pubkey)} extra={cls(lead.key)} />
+        <section className="np-section np-section-front" aria-label="Front Page">
+          <h2 className="np-section-title">
+            <span>Front Page</span>
+          </h2>
+          <Lead story={lead} profile={profiles.get(lead.event.pubkey)} extra={cls(lead.key)} />
+        </section>
       )}
 
       {SECTIONS.map(({ id, title }) => {
@@ -309,7 +314,7 @@ const Lead = memo(({ story, profile, extra }: CardProps) => {
         <div className="np-lead-columns">
           {body && <p className="np-lead-text">{clip(body, 900)}</p>}
           <Link className="np-continued" to={to}>
-            Continued →
+            Read more →
           </Link>
         </div>
       </div>

@@ -65,6 +65,9 @@ const CalendarPage = lazy(() =>
 const RecipesPage = lazy(() =>
   import('./components/Recipe/RecipesPage').then((m) => ({ default: m.RecipesPage }))
 );
+const RelaysPage = lazy(() =>
+  import('./components/Relays/RelaysPage').then((m) => ({ default: m.RelaysPage }))
+);
 
 // HEAD Imports
 const BadgesPage = lazy(() =>
@@ -156,6 +159,7 @@ function App() {
                   <Route path="/film" element={<FilmPage />} />
                   <Route path="/calendar" element={<CalendarPage />} />
                   <Route path="/recipes" element={<RecipesPage />} />
+                  <Route path="/relays" element={<RelaysPage />} />
 
                   {/* HEAD Routes */}
                   <Route path="/badges" element={<BadgesPage />} />

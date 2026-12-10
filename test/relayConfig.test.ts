@@ -23,6 +23,8 @@ const ALLOWED = new Map([
   ['src/utils/relay.ts', 3], // the comment saying so + the ws:// on-https check
   ['src/utils/listSafety.ts', 1], // INDEX_RELAY, Phase 0 guard (left untouched)
   ['src/components/Settings/SettingsPage.tsx', 4], // wss:// / ws:// scheme check + placeholder for a typed address
+  ['src/components/Relays/RelaysPage.tsx', 1], // placeholder for a typed relay address
+  ['src/lib/paper/relayUrl.ts', 1], // the scheme added to a bare host typed on the Relays page
 ]);
 
 test('no relay URL literals outside the config (src + server.js)', () => {

@@ -20,15 +20,21 @@ export const DEFAULT_IMAGE = `${SITE_ORIGIN}/mynostrspace_logo.png`;
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * The crawlers that may read the site (Ted, 2026-10-27, from Logen's "block other crawlers too"): search engines,
- * and the link-preview fetchers that draw a card when someone shares a link. `token` is the robots.txt name, `ua`
- * matches the User-Agent header. Anything else that looks like a crawler gets a 403 (classifyUserAgent).
+ * The crawlers that may read the site (Ted, 2026-10-27, from Logen's "block other crawlers too"; AI search added
+ * 2026-12-10, Logen "okay, I like it"): search engines, AI search and answer fetchers that link back to the page,
+ * and the link-preview fetchers that draw a card when someone shares a link. `token` is the robots.txt name and the
+ * rate-limit family, `ua` matches the User-Agent header. Anything else that looks like a crawler gets a 403.
  */
 export const ALLOWED_CRAWLERS = [
   { token: 'Googlebot', ua: /googlebot|google-inspectiontool/i, kind: 'search' },
   { token: 'Bingbot', ua: /bingbot/i, kind: 'search' },
   { token: 'DuckDuckBot', ua: /duckduckbot/i, kind: 'search' },
   { token: 'Applebot', ua: /applebot/i, kind: 'search' },
+  { token: 'OAI-SearchBot', ua: /oai-searchbot/i, kind: 'search' },
+  { token: 'ChatGPT-User', ua: /chatgpt-user/i, kind: 'search' },
+  { token: 'PerplexityBot', ua: /perplexitybot/i, kind: 'search' },
+  { token: 'Perplexity-User', ua: /perplexity-user/i, kind: 'search' },
+  { token: 'ExaBot', ua: /exabot|exasearchbot/i, kind: 'search' },
   { token: 'Twitterbot', ua: /twitterbot/i, kind: 'preview' },
   { token: 'facebookexternalhit', ua: /facebookexternalhit|facebot/i, kind: 'preview' },
   { token: 'Discordbot', ua: /discordbot/i, kind: 'preview' },
@@ -40,21 +46,78 @@ export const ALLOWED_CRAWLERS = [
   { token: 'Cardyb', ua: /cardyb/i, kind: 'preview' }, // Bluesky's card fetcher
 ];
 
+/**
+ * AI training crawlers: always 403, and named in robots.txt so they are told so explicitly. Checked before the allow
+ * list. Google-Extended and Applebot-Extended are robots.txt tokens only (Google and Apple fetch with Googlebot and
+ * Applebot and honour these lines for training), so their `ua` never matches a real request.
+ */
+export const TRAINING_CRAWLERS = [
+  { token: 'GPTBot', ua: /gptbot/i },
+  { token: 'ClaudeBot', ua: /claudebot/i },
+  { token: 'anthropic-ai', ua: /anthropic-ai/i },
+  { token: 'CCBot', ua: /ccbot/i },
+  { token: 'Google-Extended', ua: /google-extended/i },
+  { token: 'Applebot-Extended', ua: /applebot-extended/i },
+  { token: 'meta-externalagent', ua: /meta-externalagent/i },
+  { token: 'Bytespider', ua: /bytespider/i },
+];
+
 /** What a User-Agent looks like when it is a crawler, scraper or script rather than a person's browser. curl and
  *  wget are left alone (people use them by hand). */
 const CRAWLER_HINT =
   /bot\b|bot\/|bot;|crawl|spider|slurp|scrap|archiver|externalagent|googleother|google-extended|anthropic|claude|openai|chatgpt|perplexity|cohere|bytespider|diffbot|omgili|img2dataset|exasearch|python-requests|python-urllib|aiohttp|httpx|go-http-client|scrapy|headlesschrome|phantomjs/i;
 
+/** The allowed crawler a User-Agent belongs to (its ALLOWED_CRAWLERS entry), or null: training crawlers never. */
+export function allowedCrawler(ua) {
+  const s = String(ua ?? '');
+  if (TRAINING_CRAWLERS.some((c) => c.ua.test(s))) return null;
+  return ALLOWED_CRAWLERS.find((c) => c.ua.test(s)) ?? null;
+}
+
 /**
- * 'search' or 'preview' for an allowed crawler, 'blocked' for any other crawler, 'human' for everything else. The
- * allow list is checked first, so 'Googlebot' is never caught by the generic hint.
+ * 'search' or 'preview' for an allowed crawler, 'blocked' for a training crawler or any other crawler, 'human' for
+ * everything else. Training crawlers are checked first, then the allow list, so 'Googlebot' is never caught by the
+ * generic hint and 'GPTBot' never by an allowed pattern.
  */
 export function classifyUserAgent(ua) {
   const s = String(ua ?? '');
-  for (const c of ALLOWED_CRAWLERS) if (c.ua.test(s)) return c.kind;
+  if (TRAINING_CRAWLERS.some((c) => c.ua.test(s))) return 'blocked';
+  const allowed = ALLOWED_CRAWLERS.find((c) => c.ua.test(s));
+  if (allowed) return allowed.kind;
   // CUBOT is an Android phone brand ("CUBOT X30 Build/..."), not a crawler.
   if (CRAWLER_HINT.test(s.replace(/cubot/gi, ''))) return 'blocked';
   return 'human';
+}
+
+/**
+ * A fixed-window rate limit per allowed crawler family (`token`): at most `perMinute` requests a minute, past that
+ * { ok: false, retryAfter } in whole seconds until the window ends. The families are the fixed allow list, so the
+ * state is at most one small entry per family whatever the traffic.
+ */
+export function createBotLimiter({
+  perMinute = 60,
+  windowMs = 60_000,
+  now = () => Date.now(),
+} = {}) {
+  const windows = new Map(); // token -> { start, count }
+  const families = new Set(ALLOWED_CRAWLERS.map((c) => c.token));
+  return {
+    get size() {
+      return windows.size;
+    },
+    hit(token) {
+      if (!families.has(token)) return { ok: true };
+      const t = now();
+      let w = windows.get(token);
+      if (!w || t - w.start >= windowMs) {
+        w = { start: t, count: 0 };
+        windows.set(token, w);
+      }
+      w.count++;
+      if (w.count <= perMinute) return { ok: true };
+      return { ok: false, retryAfter: Math.max(1, Math.ceil((w.start + windowMs - t) / 1000)) };
+    },
+  };
 }
 
 /** Paths that must never be indexed, for any user agent (sent as X-Robots-Tag and a robots meta tag). */
@@ -66,11 +129,15 @@ const PRIVATE_PATHS = [
   /^\/search$/,
 ];
 
-/** robots.txt: the allowed crawlers may read everything, every other crawler nothing. AI-training tokens such as
- *  Google-Extended and Applebot-Extended aren't listed, so they fall under `*` and are disallowed. */
+/** robots.txt: the training crawlers are refused by name, the allowed crawlers may read everything, every other
+ *  crawler nothing. The named groups come first so each crawler finds its own group. */
 export function robotsTxt() {
   const lines = [
-    '# Crawlers not named here are refused (a 403 from the server, and Disallow below).',
+    '# AI training crawlers: refused (a 403 from the server too).',
+    ...TRAINING_CRAWLERS.map((c) => `User-agent: ${c.token}`),
+    'Disallow: /',
+    '',
+    '# Search, AI search and link previews. Crawlers not named in this file are refused.',
     ...ALLOWED_CRAWLERS.map((c) => `User-agent: ${c.token}`),
     'Allow: /',
     '',

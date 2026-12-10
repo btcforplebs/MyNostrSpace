@@ -36,7 +36,10 @@ export interface Snapshot {
 }
 
 export const MAX_EVENTS = 60;
-export const MAX_BYTES = 150_000;
+export const MAX_BYTES = 60_000;
+/** All snapshots together (chars). localStorage holds ~5M chars per origin and the app's own keys (signer, DM cache
+ *  key, session) must always fit: snapshots never take more than this, whatever MAX_SCREENS allows. */
+export const TOTAL_BYTES = 1_000_000;
 export const MAX_SCREENS = 24;
 const PREFIX = 'mns-snap:';
 const INDEX = 'mns-snap-index';
@@ -135,6 +138,13 @@ export function readItems<T>(storage: StorageLike, key: string, ok: (v: unknown)
 function putBounded(storage: StorageLike, key: string, body: string): boolean {
   if (body.length > MAX_BYTES) return false;
   const index = readIndex(storage).filter((k) => k !== key);
+  // Within the total budget: the oldest snapshots go until this one fits.
+  let total = index.reduce((n, k) => n + (storage.getItem(k)?.length ?? 0), 0);
+  while (index.length > 0 && total + body.length > TOTAL_BYTES) {
+    const k = index.shift()!;
+    total -= storage.getItem(k)?.length ?? 0;
+    storage.removeItem(k);
+  }
   index.push(key);
   for (let tries = 0; tries < 2; tries++) {
     try {
@@ -172,4 +182,16 @@ function slimProfile(p: SnapProfile): SnapProfile {
     nip05: s(p.nip05, 120),
     created_at: typeof p.created_at === 'number' ? p.created_at : undefined,
   };
+}
+
+/** Sign-out: every snapshot, public screens too (they show what was browsed on this browser while signed in). */
+export function forgetSnapshots(storage: StorageLike): void {
+  for (const k of readIndex(storage)) storage.removeItem(k);
+  const left: string[] = [];
+  for (let i = 0; i < storage.length; i++) {
+    const k = storage.key(i);
+    if (k && k.startsWith(PREFIX)) left.push(k);
+  }
+  for (const k of left) storage.removeItem(k);
+  storage.removeItem(INDEX);
 }

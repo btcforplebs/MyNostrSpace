@@ -180,7 +180,9 @@ function App() {
                     path="/"
                     element={
                       user ? (
-                        <HomePage />
+                        // Keyed by account: a different account (the extension switched) gets a fresh Home, never
+                        // the previous account's feed state or snapshot.
+                        <HomePage key={user.pubkey} />
                       ) : (
                         // Show landing page even while connecting in background
                         <LandingPage />

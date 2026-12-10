@@ -29,6 +29,9 @@ export interface AuthGate {
   /** Ask the signer again about relays it didn't sign for. */
   forgetDeclined(): void;
   declined(url: string): boolean;
+  /** Relays that asked for AUTH while no account was signing (the screen read before the signer answered), with the
+   *  connection they asked on; cleared by the call. Ask them again once the account is known. */
+  takeUnsigned(): [url: string, conn: number][];
 }
 
 function within<T>(ms: number, work: Promise<T>): Promise<T> {
@@ -50,6 +53,7 @@ export function authGate<E>(deps: AuthGateDeps<E>): AuthGate {
   const challenges = new Map<string, { conn: number; challenge: string }>();
   const tried = new Map<string, { conn: number; who: string; p: Promise<boolean> }>();
   const declinedUrls = new Set<string>();
+  const unsigned = new Map<string, number>();
 
   const challengeOf = async (url: string, conn: number) => {
     for (let waited = 0; ; waited += 50) {
@@ -69,7 +73,10 @@ export function authGate<E>(deps: AuthGateDeps<E>): AuthGate {
     authRequired(url, conn) {
       if (declinedUrls.has(url)) return Promise.resolve(false);
       const who = deps.who();
-      if (!who) return Promise.resolve(false);
+      if (!who) {
+        unsigned.set(url, conn);
+        return Promise.resolve(false);
+      }
       const cached = tried.get(url);
       if (cached?.conn === conn) return cached.who === who ? cached.p : Promise.resolve(false);
       const p = (async () => {
@@ -97,5 +104,10 @@ export function authGate<E>(deps: AuthGateDeps<E>): AuthGate {
       tried.clear();
     },
     declined: (url) => declinedUrls.has(url),
+    takeUnsigned() {
+      const out = [...unsigned];
+      unsigned.clear();
+      return out;
+    },
   };
 }

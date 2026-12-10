@@ -5,6 +5,7 @@ import {
   MAX_BYTES,
   MAX_EVENTS,
   MAX_SCREENS,
+  TOTAL_BYTES,
   readItems,
   readSnapshot,
   snapKey,
@@ -109,15 +110,30 @@ test('a full storage evicts older snapshots instead of throwing', () => {
   assert.equal(readSnapshot(s, snapKey('old1')), null);
 });
 
-test('a signed-in screen lives under the account and goes at sign-out; public ones stay', () => {
+test('sign-out removes every snapshot: the account’s and the public screens browsed meanwhile', () => {
   const s = new Mem();
   const pk = 'd'.repeat(64);
   writeSnapshot(s, snapKey('home-feed', pk), [ev(1)]);
   writeSnapshot(s, snapKey('photos'), [ev(2)]);
   assert.ok(accountKeys(pk, s).includes(snapKey('home-feed', pk)));
+  writeSnapshot(s, snapKey('thread:abc'), [ev(3)]);
+  s.setItem('unrelated', 'kept');
   forgetAccount(pk, s);
   assert.equal(readSnapshot(s, snapKey('home-feed', pk)), null);
-  assert.ok(readSnapshot(s, snapKey('photos')));
+  assert.equal(readSnapshot(s, snapKey('photos')), null);
+  assert.equal(readSnapshot(s, snapKey('thread:abc')), null);
+  assert.equal(s.getItem('unrelated'), 'kept');
+});
+
+test('all snapshots together stay within TOTAL_BYTES: the oldest go first', () => {
+  const s = new Mem();
+  const fat = (i: number) => [ev(i, 'a'.repeat(64), 'x'.repeat(MAX_BYTES - 2000))];
+  for (let i = 0; i < MAX_SCREENS; i++) assert.ok(writeSnapshot(s, snapKey(`f${i}`), fat(i)));
+  let total = 0;
+  for (const [k, v] of s.m) if (k.startsWith('mns-snap:')) total += v.length;
+  assert.ok(total <= TOTAL_BYTES, `total ${total}`);
+  assert.equal(readSnapshot(s, snapKey('f0')), null); // oldest evicted
+  assert.ok(readSnapshot(s, snapKey(`f${MAX_SCREENS - 1}`))); // newest kept
 });
 
 test('display items: only ones passing the check come back', () => {

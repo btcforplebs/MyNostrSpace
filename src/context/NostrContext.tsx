@@ -142,46 +142,54 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // ndk is stable from useState
 
-  const login = useCallback(async () => {
-    if (!window.nostr) {
-      alert('Nostr extension not found! Please install Alby, nos2x, or similar.');
-      return;
-    }
-
-    try {
-      const signer = new NDKNip07Signer();
-      ndk.signer = signer;
-
-      // Fetch User Relays if available
-      if (window.nostr.getRelays) {
-        try {
-          const extRelays = await window.nostr.getRelays();
-          // relays is usually { "url": { read: boolean, write: boolean } }
-          const relayUrls = filterRelays(Object.keys(extRelays));
-          console.log('Found extension relays (filtered):', relayUrls);
-          relayUrls.forEach((url) => ndk.addExplicitRelay(url));
-        } catch (err) {
-          console.warn('Failed to get relays from extension', err);
-        }
+  // `resume`: the auto-login of a returning visitor (already shown as signed in).
+  const loginWith = useCallback(
+    async (resume: boolean) => {
+      if (!window.nostr) {
+        alert('Nostr extension not found! Please install Alby, nos2x, or similar.');
+        return;
       }
 
-      const user = await signer.user();
-      // Every sign / encrypt / decrypt first checks the extension is still on this account (nip07Guard.ts).
-      ndk.signer = guardExtensionSigner(signer, user.pubkey);
-      setSignerReady(true);
-      keepUser(user);
-      // The profile fills in when it lands; the screens don't wait for it.
-      user.fetchProfile().catch(() => {});
-      accountEvents(ndk, user.pubkey);
-      localStorage.setItem('mynostrspace_pubkey', user.pubkey);
-      // Clear any previous remote signing sessions
-      localStorage.removeItem('mynostrspace_semiconnected_bunker');
-      localStorage.removeItem('mynostrspace_local_key');
-    } catch (error) {
-      console.error('Login failed:', error);
-      setUser(null); // a returning visitor shown at once is not kept when the extension refuses
-    }
-  }, [ndk, keepUser]);
+      try {
+        const signer = new NDKNip07Signer();
+        ndk.signer = signer;
+
+        // Fetch User Relays if available
+        if (window.nostr.getRelays) {
+          try {
+            const extRelays = await window.nostr.getRelays();
+            // relays is usually { "url": { read: boolean, write: boolean } }
+            const relayUrls = filterRelays(Object.keys(extRelays));
+            console.log('Found extension relays (filtered):', relayUrls);
+            relayUrls.forEach((url) => ndk.addExplicitRelay(url));
+          } catch (err) {
+            console.warn('Failed to get relays from extension', err);
+          }
+        }
+
+        const user = await signer.user();
+        // Every sign / encrypt / decrypt first checks the extension is still on this account (nip07Guard.ts).
+        ndk.signer = guardExtensionSigner(signer, user.pubkey);
+        setSignerReady(true);
+        keepUser(user);
+        // The profile fills in when it lands; the screens don't wait for it.
+        user.fetchProfile().catch(() => {});
+        accountEvents(ndk, user.pubkey);
+        localStorage.setItem('mynostrspace_pubkey', user.pubkey);
+        // Clear any previous remote signing sessions
+        localStorage.removeItem('mynostrspace_semiconnected_bunker');
+        localStorage.removeItem('mynostrspace_local_key');
+      } catch (error) {
+        console.error('Login failed:', error);
+        // A returning visitor shown at once is not kept when the extension refuses. A user signed in another way who
+        // tries the extension keeps their session.
+        if (resume) setUser(null);
+      }
+    },
+    [ndk, keepUser]
+  );
+
+  const login = useCallback(() => loginWith(false), [loginWith]);
 
   const loginWithNip46 = useCallback(
     async (connectionString: string, { resume = false } = {}) => {
@@ -314,7 +322,7 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
       const checkAndLogin = async () => {
         if (window.nostr) {
           try {
-            await login();
+            await loginWith(true);
           } catch (err) {
             console.error('Auto-login failed:', err);
           } finally {

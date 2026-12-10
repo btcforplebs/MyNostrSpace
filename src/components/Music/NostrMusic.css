@@ -1,0 +1,509 @@
+/* Songs on Nostr (NostrSongsSection, NostrSongList, NostrSongPlayer, SongPage, PublishSongPage, SongCard). */
+
+.nsong-section {
+  margin-bottom: var(--myspace-spacing-xl, 20px);
+}
+
+.nsong-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.nsong-h {
+  flex: 1;
+  margin-bottom: var(--myspace-spacing-md, 10px) !important;
+}
+
+.nsong-subhead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 12px 0 6px;
+  padding: 3px 6px;
+  font-size: 10pt;
+  color: #fff;
+  background: var(--myspace-blue, #036);
+}
+
+.nsong-link {
+  background: none;
+  border: 0;
+  color: #fff;
+  text-decoration: underline;
+  font-size: 8pt;
+  cursor: pointer;
+}
+
+.nsong-muted {
+  color: #666;
+  font-size: 9pt;
+}
+
+.nsong-err {
+  color: #b00;
+  font-size: 9pt;
+}
+
+.nsong-btn {
+  display: inline-block;
+  padding: 3px 8px;
+  font-size: 9pt;
+  font-weight: bold;
+  color: #036;
+  background: #eef3ff;
+  border: 1px solid #99b;
+  border-radius: 2px;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.nsong-btn:hover {
+  background: #dde6ff;
+}
+
+.nsong-publish-link {
+  background: var(--myspace-orange, #f93);
+  color: #000;
+  border-color: #c60;
+}
+
+.nsong-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: var(--myspace-bg-content, #fff);
+  padding-bottom: 8px;
+}
+
+/* ---- the list ---- */
+
+.nsong-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 6px;
+}
+
+.nsong-row {
+  display: flex;
+  gap: 8px;
+  padding: 6px;
+  background: #f9f9f9;
+  border: 1px solid #ddd;
+  min-width: 0;
+}
+
+.nsong-row.playing {
+  background: #fff3e0;
+  border-color: var(--myspace-orange, #f93);
+}
+
+.nsong-cover {
+  position: relative;
+  flex: 0 0 64px;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: 1px solid #ccc;
+  background: #222;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.nsong-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.nsong-art-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: #0f0;
+  background: #111;
+  font-size: 20pt;
+}
+
+.nsong-play {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 18pt;
+  background: rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.nsong-cover:hover .nsong-play,
+.nsong-cover:focus-visible .nsong-play,
+.nsong-row.playing .nsong-play {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .nsong-play {
+    opacity: 0.8;
+  }
+}
+
+.nsong-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.nsong-title {
+  font-weight: bold;
+  font-size: 10pt;
+  color: #036;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nsong-sub {
+  font-size: 8pt;
+  color: #555;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nsong-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+/* ---- zap sheet + share menu ---- */
+
+.nsong-zap,
+.nsong-share {
+  position: relative;
+}
+
+.nsong-sheet,
+.nsong-menu {
+  position: absolute;
+  z-index: 200;
+  top: calc(100% + 4px);
+  left: 0;
+  background: #fff;
+  border: 1px solid #999;
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.2);
+  padding: 8px;
+  font-size: 9pt;
+}
+
+.nsong-sheet {
+  width: min(260px, 80vw);
+}
+
+.nsong-menu {
+  display: flex;
+  flex-direction: column;
+  min-width: 120px;
+  padding: 4px;
+}
+
+.nsong-menu button {
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 5px 6px;
+  cursor: pointer;
+  font-size: 9pt;
+}
+
+.nsong-menu button:hover {
+  background: #eef3ff;
+}
+
+.nsong-toast {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  background: #333;
+  color: #fff;
+  padding: 3px 6px;
+  font-size: 8pt;
+  white-space: nowrap;
+  z-index: 201;
+}
+
+.nsong-split-list {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0;
+}
+
+.nsong-split-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 0;
+}
+
+.nsong-amount input {
+  width: 90px;
+}
+
+.nsong-sheet-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.nsong-invoice {
+  margin-top: 8px;
+  text-align: center;
+}
+
+.nsong-invoice img {
+  display: block;
+  margin: 4px auto;
+  border: 1px solid #ccc;
+}
+
+/* ---- the player ---- */
+
+.nsong-player {
+  margin-bottom: 8px;
+}
+
+.nsong-player-body {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 4px;
+}
+
+.nsong-player-art {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  flex: 0 0 72px;
+  border: 1px solid #444;
+}
+
+.nsong-player-text {
+  min-width: 0;
+}
+
+.nsong-player-title {
+  font-weight: bold;
+  font-size: 11pt;
+}
+
+.nsong-player-title a,
+.nsong-player-artist a {
+  color: #0f0;
+}
+
+.nsong-player-artist {
+  font-size: 9pt;
+  color: #9f9;
+}
+
+.nsong-player .nsong-note {
+  font-size: 8pt;
+  color: #fc6;
+}
+
+.nsong-audio {
+  width: 100%;
+  display: block;
+}
+
+.nsong-player-steps {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+/* ---- song page ---- */
+
+.nsong-page-by {
+  margin: -10px 0 10px;
+  font-size: 10pt;
+}
+
+.nsong-page-actions {
+  margin: 8px 0;
+}
+
+.nsong-notes {
+  white-space: pre-wrap;
+  font-size: 10pt;
+  padding: 8px;
+  background: #f9f9f9;
+  border: 1px solid #ddd;
+}
+
+/* ---- song card in a note ---- */
+
+.nsong-card {
+  display: flex;
+  gap: 8px;
+  max-width: 420px;
+  margin: 6px 0;
+  padding: 6px;
+  border: 1px solid #ccc;
+  background: #f6f8ff;
+  text-decoration: none;
+}
+
+.nsong-card-art {
+  width: 56px;
+  height: 56px;
+  flex: 0 0 56px;
+  object-fit: cover;
+}
+
+.nsong-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+/* ---- publish form ---- */
+
+.nsong-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 560px;
+}
+
+.nsong-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 9pt;
+  font-weight: bold;
+}
+
+.nsong-field input:not([type='file']),
+.nsong-field textarea {
+  font-weight: normal;
+  padding: 4px;
+}
+
+.nsong-form-row {
+  display: flex;
+  gap: 8px;
+}
+
+.nsong-form-row .grow,
+.nsong-split-row .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.nsong-field.track {
+  width: 80px;
+}
+
+.nsong-art-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.nsong-form-art {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border: 1px solid #ccc;
+}
+
+.nsong-servers {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  font-size: 9pt;
+}
+
+.nsong-server {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.nsong-server.done span:first-child::before {
+  content: '✓ ';
+  color: #080;
+}
+
+.nsong-server.failed span:first-child::before {
+  content: '✗ ';
+  color: #b00;
+}
+
+.nsong-splits {
+  border: 1px solid #ccc;
+  padding: 8px;
+  font-size: 9pt;
+}
+
+.nsong-split-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+}
+
+.nsong-split-row input[type='number'] {
+  width: 60px;
+}
+
+.nsong-split-who {
+  min-width: 110px;
+  font-family: monospace;
+}
+
+.nsong-publish-btn {
+  align-self: flex-start;
+  font-size: 10pt;
+  padding: 6px 14px;
+}
+
+.nsong-publish-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.nsong-done {
+  padding: 10px;
+  border: 1px solid #9c9;
+  background: #f3fff3;
+}
+
+@media (max-width: 600px) {
+  .nsong-list {
+    grid-template-columns: 1fr;
+  }
+}

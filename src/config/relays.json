@@ -33,6 +33,8 @@
     "wss://relay.nostr.net",
     "wss://nostr.wine"
   ],
+  "music": ["wss://relay.primal.net", "wss://relay.btcforplebs.com"],
+  "musicFallback": "wss://drops.basspistol.org",
   "antiprimal": "wss://antiprimal.net",
   "primalCache": "wss://cache.primal.net/v1",
   "serverPreview": [

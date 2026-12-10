@@ -21,6 +21,7 @@ import { ProfileBlog } from './ProfileBlog';
 import { ProfileFeed } from './ProfileFeed';
 import { ProfilePhotos } from './ProfilePhotos';
 import { ProfileVideos } from './ProfileVideos';
+import { ProfileSongs } from '../Music/ProfileSongs';
 import { ProfileLivestreams } from './ProfileLivestreams';
 import { ProfileBadges } from './ProfileBadges';
 
@@ -169,6 +170,7 @@ const ProfilePage = () => {
     { id: 'photos', label: 'Photos', visible: hasPhotos },
     { id: 'videos', label: 'Videos', visible: hasVideos },
     { id: 'recipes', label: 'Recipes', visible: hasRecipes },
+    { id: 'music', label: 'Music', visible: true },
     { id: 'livestream', label: 'Livestream', visible: hasLivestreams },
     { id: 'blog', label: 'Blog', visible: hasBlog },
     { id: 'badges', label: 'Badges', visible: true },
@@ -547,6 +549,13 @@ const ProfilePage = () => {
               <div className="profile-section-tab" style={{ padding: '10px' }}>
                 <h3 className="section-header">{displayName}'s Recipes</h3>
                 <ProfileRecipes ndk={ndk} pubkey={hexPubkey || ''} />
+              </div>
+            )}
+
+            {activeTab === 'music' && (
+              <div className="profile-section-tab" style={{ padding: '10px' }}>
+                <h3 className="section-header">{displayName}'s Songs</h3>
+                <ProfileSongs ndk={ndk} pubkey={hexPubkey || ''} />
               </div>
             )}
 

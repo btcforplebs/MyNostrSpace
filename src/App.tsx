@@ -35,6 +35,12 @@ const LiveStreamPage = lazy(() =>
 const LivestreamsPage = lazy(() =>
   import('./components/Live/LivestreamsPage').then((m) => ({ default: m.LivestreamsPage }))
 );
+const SongPage = lazy(() =>
+  import('./components/Music/SongPage').then((m) => ({ default: m.SongPage }))
+);
+const PublishSongPage = lazy(() =>
+  import('./components/Music/PublishSongPage').then((m) => ({ default: m.PublishSongPage }))
+);
 const MusicPage = lazy(() =>
   import('./components/Music/MusicPage').then((m) => ({ default: m.MusicPage }))
 );
@@ -156,6 +162,8 @@ function App() {
                   <Route path="/music" element={<MusicPage />} />
                   <Route path="/music/artist/:artistId" element={<ArtistPage />} />
                   <Route path="/music/track/:trackId" element={<TrackPage />} />
+                  <Route path="/music/song/:naddr" element={<SongPage />} />
+                  <Route path="/music/publish" element={<PublishSongPage />} />
                   <Route path="/film" element={<FilmPage />} />
                   <Route path="/calendar" element={<CalendarPage />} />
                   <Route path="/recipes" element={<RecipesPage />} />

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Navbar } from '../Shared/Navbar';
 import { WavlakePlayer } from './WavlakePlayer';
+import { NostrSongsSection } from './NostrSongsSection';
 import './MusicPage.css';
 
 interface WavlakeTrack {
@@ -101,6 +102,8 @@ export const MusicPage = () => {
         <Navbar />
 
         <div className="home-content mp-content">
+          {!isSearching && <NostrSongsSection />}
+
           <div className="mp-header-controls">
             <h2 className="mp-section-header">
               {isSearching

@@ -49,6 +49,8 @@ export const APP_RELAYS = {
   COUNT: config.count,
   FILM: config.film,
   VIDEO_ROOMS: config.videoRooms,
+  /** Suggested relays on the Relays page picker (any wss relay can be pasted; the page reads only the one picked). */
+  PAPER: config.paper,
   /** The relay hint zap.stream live events carry. */
   LIVE_HINT: config.liveHint,
 };

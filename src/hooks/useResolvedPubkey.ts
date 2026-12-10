@@ -1,14 +1,37 @@
 import { useEffect, useState } from 'react';
 import { useNostr } from '../context/NostrContext';
 import { fetchEventsSettled } from '../lib/relays/fetchSettled';
+import { nip19 } from 'nostr-tools';
+
+function decodeNow(identifier?: string): string | null {
+  if (!identifier) return null;
+  if (/^[0-9a-fA-F]{64}$/.test(identifier)) return identifier.toLowerCase();
+  try {
+    const d = nip19.decode(identifier);
+    if (d.type === 'npub') return d.data;
+    if (d.type === 'nprofile') return d.data.pubkey;
+  } catch {
+    /* not bech32: resolved by the effect */
+  }
+  return null;
+}
 
 export const useResolvedPubkey = (identifier?: string) => {
   const { ndk } = useNostr();
-  const [hexPubkey, setHexPubkey] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  // npub / nprofile / hex need no relay: known on the first render, so the profile screen paints without a frame of
+  // "resolving" (and its feed can repaint from the snapshot at once).
+  const [hexPubkey, setHexPubkey] = useState<string | null>(() => decodeNow(identifier));
+  const [loading, setLoading] = useState(() => decodeNow(identifier) === null);
 
   useEffect(() => {
     if (!identifier || !ndk) {
+      setLoading(false);
+      return;
+    }
+
+    const known = decodeNow(identifier);
+    if (known) {
+      setHexPubkey(known);
       setLoading(false);
       return;
     }

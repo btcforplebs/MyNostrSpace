@@ -78,3 +78,27 @@ test('no challenge on this connection, or no account: nothing is signed', async 
   assert.equal(await anon.g.authRequired(R, 1), false);
   assert.equal(calls.sign + anon.calls.sign, 0);
 });
+
+test('auth-required before the account is known is remembered and AUTHs once asked again', async () => {
+  let who = '';
+  const calls = { sign: 0 };
+  const g = authGate<string>({
+    who: () => who,
+    sign: async () => {
+      calls.sign++;
+      return 'auth';
+    },
+    send: async () => {},
+    sleep: async () => {},
+    challengeWait: 100,
+  });
+  g.challenge(R, 1, 'c1');
+  assert.equal(await g.authRequired(R, 1), false); // no signer yet: nothing signed
+  assert.equal(calls.sign, 0);
+  who = 'me';
+  const waiting = g.takeUnsigned();
+  assert.deepEqual(waiting, [[R, 1]]);
+  assert.deepEqual(g.takeUnsigned(), []); // taken once
+  assert.equal(await g.authRequired(...waiting[0]), true);
+  assert.equal(calls.sign, 1);
+});

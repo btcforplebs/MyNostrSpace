@@ -21,6 +21,7 @@ import { openCacheCipher } from '../lib/dms/cacheCipher';
 import { dmCryptoFor, selfCryptosFor, signerHasNip44 } from '../lib/dms/userCrypto';
 import { dmRelaysFrom, inboxRelaysFrom, SignerDidNotOpen, unwrap } from '../lib/dms/nip17';
 import { accountKey } from '../lib/account/session';
+import { useNostr } from '../context/NostrContext';
 
 /** Someone's NIP-17 inbox: their 10050 relays only, [] when they have none (then they get NIP-04, not NIP-17). */
 export async function inboxRelaysOf(ndk: NDK, pubkey: string): Promise<string[]> {
@@ -67,6 +68,14 @@ export function useMessages(userPubkey: string | null, ndk: NDK | null): UseMess
   const [loading, setLoading] = useState(() => !!(userPubkey && ndk && ndk.signer));
   const [error, setError] = useState<string | null>(null);
   const [prevUserPubkey, setPrevUserPubkey] = useState(userPubkey);
+  // A returning visitor is signed in before the extension or bunker answers (NostrContext): everything below that
+  // needs the signer runs again when it arrives.
+  const { signerReady } = useNostr();
+  const [prevSignerReady, setPrevSignerReady] = useState(signerReady);
+  if (signerReady !== prevSignerReady) {
+    setPrevSignerReady(signerReady);
+    setLoading(!!(userPubkey && ndk && ndk.signer));
+  }
 
   // Reset state during render if pubkey changes (React recommended pattern).
   // Clearing messages here prevents one account's cached DMs from flashing under
@@ -162,7 +171,7 @@ export function useMessages(userPubkey: string | null, ndk: NDK | null): UseMess
       cancelled = true;
       release?.();
     };
-  }, [userPubkey, ndk]);
+  }, [userPubkey, ndk, signerReady]);
 
   const handleLegacyDmEvent = useCallback(
     (event: NDKEvent) => {
@@ -334,7 +343,7 @@ export function useMessages(userPubkey: string | null, ndk: NDK | null): UseMess
       cancelled = true;
       sub?.stop();
     };
-  }, [userPubkey, ndk, handleWrapEvent]);
+  }, [userPubkey, ndk, handleWrapEvent, signerReady]);
 
   useEffect(() => {
     if (!userPubkey || !ndk || !ndk.signer) {
@@ -395,7 +404,7 @@ export function useMessages(userPubkey: string | null, ndk: NDK | null): UseMess
         clearTimeout(flushTimeoutRef.current);
       }
     };
-  }, [userPubkey, ndk, handleLegacyDmEvent, flushMessageBuffer]);
+  }, [userPubkey, ndk, handleLegacyDmEvent, flushMessageBuffer, signerReady]);
 
   return { messages, loading, error, appendMessage };
 }

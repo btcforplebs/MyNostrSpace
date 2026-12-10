@@ -5,6 +5,7 @@ import NDK from '@nostr-dev-kit/ndk';
 import type { MediaItem } from './useMediaSubscription';
 import { authorFilters, FEED_KINDS, isFeedReply } from '../lib/requests/chunks';
 import { capNotes, capOlder } from '../lib/requests/feedWindow';
+import { saveSnapshot, snapKey, snapshotEvents } from '../lib/requests/snapshotNdk';
 
 export function useFeedSubscription(
   ndk: NDK | undefined,
@@ -14,8 +15,12 @@ export function useFeedSubscription(
   processMediaEvent: (ev: NDKEvent) => MediaItem | null,
   addMediaItems: (items: MediaItem[]) => void
 ) {
-  const [feed, setFeed] = useState<NDKEvent[]>([]);
-  const [feedLoading, setFeedLoading] = useState(true);
+  // Last visit's feed on the first frame (lib/requests/screenSnapshot.ts); the subscription below tops it up.
+  const snapRef = useRef(user ? snapKey('home-feed', user.pubkey) : '');
+  const [feed, setFeed] = useState<NDKEvent[]>(() =>
+    snapRef.current ? snapshotEvents(ndk, snapRef.current) : []
+  );
+  const [feedLoading, setFeedLoading] = useState(() => feed.length === 0);
   const [pendingPosts, setPendingPosts] = useState<NDKEvent[]>([]);
   const [replies, setReplies] = useState<NDKEvent[]>([]);
 
@@ -37,6 +42,10 @@ export function useFeedSubscription(
 
   const feedRef = useRef(feed);
   feedRef.current = feed;
+
+  useEffect(() => {
+    if (user && feed.length > 0) saveSnapshot(snapKey('home-feed', user.pubkey), feed.slice(0, 30));
+  }, [feed, user]);
 
   const repliesRef = useRef(replies);
   repliesRef.current = replies;

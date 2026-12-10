@@ -3,6 +3,8 @@
 // keys listed in LEGACY_ACCOUNT_KEYS); sign-out removes all of it, and every other tab of the app sees the session key
 // change and reloads instead of writing the old account's data back. Pure: storage and the event target are passed in.
 
+import { forgetSnapshots } from '../requests/screenSnapshot.ts';
+
 export interface StorageLike {
   readonly length: number;
   key(i: number): string | null;
@@ -43,6 +45,7 @@ export function accountKeys(pubkey: string, storage: StorageLike): string[] {
 export function forgetAccount(pubkey: string | null | undefined, storage: StorageLike): void {
   for (const k of [...SESSION_KEYS, ...SESSION_ONLY_KEYS]) storage.removeItem(k);
   if (pubkey) for (const k of accountKeys(pubkey, storage)) storage.removeItem(k);
+  forgetSnapshots(storage);
 }
 
 interface StorageEventLike {

@@ -19,6 +19,13 @@ import {
 } from '../lib/paper/sections';
 import { emptyDesk, goLive, receive, release, type Desk } from '../lib/paper/storyQueue';
 import { fetchRelayInfo, type RelayInfo } from '../lib/paper/nip11';
+import {
+  readSnapshot,
+  snapKey,
+  writeSnapshot,
+  type RawEvent,
+  type SnapProfile,
+} from '../lib/requests/screenSnapshot';
 
 export type PaperStatus = 'connecting' | 'reading' | 'live' | 'closed' | 'failed';
 
@@ -29,6 +36,32 @@ export interface PaperProfile {
 
 const CONNECT_MS = 8000;
 const FLUSH_MS = 250;
+/** The first batch goes to press almost at once; later ones are gathered for FLUSH_MS. */
+const FIRST_FLUSH_MS = 30;
+/** Stories per section kept for the next visit's first frame. */
+const SNAP_PER_SECTION = 10;
+
+const storage = (): Storage | null => {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+};
+
+/** Last visit's edition of this relay: its stories (only this relay's, already verified) and bylines. */
+function heldEdition(url: string): { desk: Desk; profiles: Map<string, PaperProfile> } {
+  const st = storage();
+  const snap = st ? readSnapshot(st, snapKey(`paper:${url}`)) : null;
+  if (!snap) return { desk: emptyDesk(), profiles: new Map() };
+  const profiles = new Map<string, PaperProfile>();
+  for (const [pk, p] of Object.entries(snap.profiles)) {
+    const picture =
+      typeof p.picture === 'string' && p.picture.startsWith('https://') ? p.picture : undefined;
+    profiles.set(pk, { name: p.name?.slice(0, 60), picture });
+  }
+  return { desk: receive(emptyDesk(), snap.events as PaperEvent[]), profiles };
+}
 const RETRY_MS = 5000;
 const MAX_RETRIES = 3;
 const PROFILE_BATCH = 200;
@@ -49,10 +82,12 @@ export function paperFilters(since?: number): Filter[] {
 }
 
 export function useRelayPaper(url: string) {
-  const [desk, setDesk] = useState<Desk>(emptyDesk);
+  // Last visit's edition on the first frame (lib/requests/screenSnapshot.ts); the relay's answer merges over it.
+  const [held] = useState(() => heldEdition(url));
+  const [desk, setDesk] = useState<Desk>(held.desk);
   const [status, setStatus] = useState<PaperStatus>('connecting');
   const [info, setInfo] = useState<RelayInfo>({});
-  const [profiles, setProfiles] = useState<Map<string, PaperProfile>>(() => new Map());
+  const [profiles, setProfiles] = useState<Map<string, PaperProfile>>(held.profiles);
   const [attempt, setAttempt] = useState(0);
 
   const newestRef = useRef(0);
@@ -125,9 +160,11 @@ export function useRelayPaper(url: string) {
     });
     relayRef.current = relay;
 
+    let firstFlushed = false;
     const flush = () => {
       flushTimer = undefined;
       if (stopped || buffer.length === 0) return;
+      firstFlushed = true;
       const batch = buffer;
       buffer = [];
       setDesk((d) => receive(d, batch));
@@ -160,7 +197,7 @@ export function useRelayPaper(url: string) {
           onevent: (ev: Event) => {
             if (ev.created_at > newestRef.current) newestRef.current = ev.created_at;
             buffer.push(ev);
-            flushTimer ??= setTimeout(flush, FLUSH_MS);
+            flushTimer ??= setTimeout(flush, firstFlushed ? FLUSH_MS : FIRST_FLUSH_MS);
           },
           oneose: () => {
             if (stopped) return;
@@ -188,6 +225,28 @@ export function useRelayPaper(url: string) {
       }
     };
   }, [url, attempt]);
+
+  // Keep this edition for the next visit (debounced; written at once when the paper is closed).
+  useEffect(() => {
+    if (status !== 'live' || desk.printed.length === 0) return;
+    const st = storage();
+    if (!st) return;
+    const write = () => {
+      const perSection = new Map<string, number>();
+      const events: RawEvent[] = [];
+      for (const story of desk.printed) {
+        const n = perSection.get(story.section) ?? 0;
+        if (n >= SNAP_PER_SECTION) continue;
+        perSection.set(story.section, n + 1);
+        events.push(story.event as RawEvent);
+      }
+      const byline: Record<string, SnapProfile> = {};
+      for (const [pk, p] of profiles) byline[pk] = { name: p.name, picture: p.picture };
+      writeSnapshot(st, snapKey(`paper:${url}`), events, byline);
+    };
+    const t = setTimeout(write, 400);
+    return () => clearTimeout(t);
+  }, [desk.printed, profiles, status, url]);
 
   // Bylines for whatever is on the page or waiting.
   useEffect(() => {

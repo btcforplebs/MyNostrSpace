@@ -138,6 +138,18 @@ export function attachRelayPlumbing(
     });
   };
 
+  // A returning visitor's screens read before the signer answers (NostrContext): a relay that said auth-required in
+  // that gap is asked again once the account is known, on the same connection, instead of staying stuck until it
+  // reconnects.
+  const onActiveUser = () => {
+    if (!ndk.activeUser?.pubkey) return;
+    for (const [url, conn] of gate.takeUnsigned()) {
+      const r = relayAt(url);
+      if (r && (conns.get(url) ?? 0) === conn) authRequired(r);
+    }
+  };
+  ndk.on('activeUser:change', onActiveUser);
+
   /** Re-send every live subscription that was running on `relay` when it dropped. */
   const resume = (relay: NDKRelay, dropped: number) => {
     for (const list of relaySubsOf(relay)?.values() ?? []) {
@@ -286,6 +298,7 @@ export function attachRelayPlumbing(
     unavailable: (url) => !isSigner(url) && openAt(url) > Date.now(),
     forgetDeclinedAuth: () => gate.forgetDeclined(),
     stop() {
+      ndk.off('activeUser:change', onActiveUser);
       parking.stop();
       doc?.removeEventListener?.('visibilitychange', onVisibility);
       win?.removeEventListener?.('online', onOnline);

@@ -1,24 +1,38 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useNostr } from '../../context/NostrContext';
-import { NDKEvent, NDKKind, type NDKFilter } from '@nostr-dev-kit/ndk';
+import { NDKEvent, NDKKind } from '@nostr-dev-kit/ndk';
 import { WavlakePlayer } from '../Music/WavlakePlayer';
 import { Navbar } from '../Shared/Navbar';
 import './LandingPage.css';
-import { fetchEventsSettled } from '../../lib/relays/fetchSettled';
+import { getProfile, wantProfiles } from '../../hooks/profileCache';
+import { saveSnapshot, snapKey, snapshotEvents } from '../../lib/requests/snapshotNdk';
 
 export const LandingPage = () => {
   const { login, loginWithNip46, ndk } = useNostr();
-  const [globalEvents, setGlobalEvents] = useState<NDKEvent[]>([]);
+  // Last visit's stream and articles on the first frame (lib/requests/screenSnapshot.ts); the relays replace them.
+  const [globalEvents, setGlobalEvents] = useState<NDKEvent[]>(() =>
+    snapshotEvents(ndk, snapKey('landing-notes'))
+  );
   const [liveStreams, setLiveStreams] = useState<NDKEvent[]>([]);
-  const [articles, setArticles] = useState<NDKEvent[]>([]);
+  const [articles, setArticles] = useState<NDKEvent[]>(() =>
+    snapshotEvents(ndk, snapKey('landing-articles'))
+  );
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [activeProfiles, setActiveProfiles] = useState<Record<string, any>>({});
+  const [activeProfiles, setActiveProfiles] = useState<Record<string, any>>(() => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const held: Record<string, any> = {};
+    for (const e of [...globalEvents, ...articles]) {
+      const p = getProfile(e.pubkey);
+      if (p) held[e.pubkey] = p;
+    }
+    return held;
+  });
   const [loading, setLoading] = useState(false);
   const [bunkerInput, setBunkerInput] = useState('');
   const [brokenImages, setBrokenImages] = useState<Set<string>>(new Set());
   const [loginMethod, setLoginMethod] = useState<'extension' | 'remote'>('extension');
-  const [hasLoaded, setHasLoaded] = useState(false);
+  const [hasLoaded, setHasLoaded] = useState(() => globalEvents.length > 0);
   const [trendingTracks, setTrendingTracks] = useState<
     { title: string; url: string; link: string }[]
   >([]);
@@ -179,6 +193,9 @@ export const LandingPage = () => {
     };
   }, [ndk]);
 
+  useEffect(() => saveSnapshot(snapKey('landing-notes'), globalEvents), [globalEvents]);
+  useEffect(() => saveSnapshot(snapKey('landing-articles'), articles), [articles]);
+
   // Proactively fetch profiles for visible articles and people
   useEffect(() => {
     if (!ndk) return;
@@ -198,33 +215,19 @@ export const LandingPage = () => {
     // isn't requeued every time this effect re-runs.
     pubkeysToFetch.forEach((pk) => attemptedProfilesRef.current.add(pk));
 
-    const fetchProfiles = async () => {
-      const pks = Array.from(pubkeysToFetch);
-      // Fetch in chunks to avoid overloading
-      for (let i = 0; i < pks.length; i += 10) {
-        const chunk = pks.slice(i, i + 10);
-        const filter: NDKFilter = { kinds: [0], authors: chunk };
-        try {
-          const profileEvents = await fetchEventsSettled(ndk, filter);
-          profileEvents.forEach((event) => {
-            try {
-              const profile = JSON.parse(event.content);
-              setActiveProfiles((prev) => ({
-                ...prev,
-                [event.pubkey]: profile,
-              }));
-            } catch (e) {
-              console.warn('Failed to parse profile content', e);
-            }
-          });
-        } catch (err) {
-          console.warn('Failed to fetch batch profiles', err);
-        }
+    // One batched kind 0 ask (profileCache: 50 ms window, one REQ per relay); names fill in as their batch lands.
+    // Not cancelled on re-run: these keys are already marked attempted, so a cleared timer used to lose them.
+    const pks = Array.from(pubkeysToFetch);
+    const fill = () => {
+      const got: Record<string, unknown> = {};
+      for (const pk of pks) {
+        const p = getProfile(pk);
+        if (p) got[pk] = p;
       }
+      if (Object.keys(got).length > 0) setActiveProfiles((prev) => ({ ...prev, ...got }));
     };
-
-    const timeout = setTimeout(fetchProfiles, 500);
-    return () => clearTimeout(timeout);
+    fill();
+    wantProfiles(ndk, pks).then(fill, () => {});
   }, [ndk, articles, globalEvents, activeProfiles]);
 
   useEffect(() => {

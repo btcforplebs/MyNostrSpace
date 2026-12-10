@@ -1,4 +1,6 @@
-import { Suspense, lazy } from 'react';
+import { Suspense } from 'react';
+import { lazyRoute as lazy } from './lib/routeChunks';
+import { matchPath } from 'react-router-dom';
 import { Routes, Route } from 'react-router-dom';
 import { useNostr } from './context/NostrContext';
 import { HelmetProvider } from 'react-helmet-async';
@@ -106,6 +108,53 @@ const GamePlayerPage = lazy(() =>
 
 import { ErrorBoundary } from './components/Shared/ErrorBoundary';
 
+// Path -> route chunk, for loading the first route's chunk before React renders (main.tsx, lib/routeChunks.ts).
+// Must list the same paths as the <Routes> below.
+const ROUTE_CHUNKS: [string, { preload: () => Promise<unknown> }][] = [
+  ['/p/:pubkey', ProfilePage],
+  ['/p/:pubkey/friends', FriendsPage],
+  ['/search', SearchPage],
+  ['/browse', BrowsePage],
+  ['/edit-layout', LayoutEditor],
+  ['/edit-profile', EditProfilePage],
+  ['/settings', SettingsPage],
+  ['/thread/:eventId', ThreadPage],
+  ['/blog/:pubkey/:identifier', BlogPage],
+  ['/live/:pubkey/:identifier', LiveStreamPage],
+  ['/livestreams', LivestreamsPage],
+  ['/blogs', BlogsPage],
+  ['/videos', VideosPage],
+  ['/photos', PhotosPage],
+  ['/marketplace', MarketplacePage],
+  ['/music', MusicPage],
+  ['/music/artist/:artistId', ArtistPage],
+  ['/music/track/:trackId', TrackPage],
+  ['/film', FilmPage],
+  ['/calendar', CalendarPage],
+  ['/recipes', RecipesPage],
+  ['/relays', RelaysPage],
+  ['/badges', BadgesPage],
+  ['/messages', MessagesPage],
+  ['/messages/:pubkey', ConversationPage],
+  ['/rooms', RoomsPage],
+  ['/rooms/app/:appId', RoomAppPlayer],
+  ['/room/:pubkey/:identifier', RoomPage],
+  ['/games', GamesPage],
+  ['/game/:gameId', GamePlayerPage],
+];
+
+/** Loads the chunk of the route at `pathname` (`/`: Home when signed in, else Landing). Never rejects. */
+// eslint-disable-next-line react-refresh/only-export-components
+export function preloadRoute(pathname: string, signedIn: boolean): Promise<unknown> {
+  const page =
+    pathname === '/'
+      ? signedIn
+        ? HomePage
+        : LandingPage
+      : ROUTE_CHUNKS.find(([path]) => matchPath(path, pathname))?.[1];
+  return page ? page.preload().catch(() => {}) : Promise.resolve();
+}
+
 function App() {
   const { user } = useNostr();
 
@@ -137,7 +186,9 @@ function App() {
                     path="/"
                     element={
                       user ? (
-                        <HomePage />
+                        // Keyed by account: a different account (the extension switched) gets a fresh Home, never
+                        // the previous account's feed state or snapshot.
+                        <HomePage key={user.pubkey} />
                       ) : (
                         // Show landing page even while connecting in background
                         <LandingPage />

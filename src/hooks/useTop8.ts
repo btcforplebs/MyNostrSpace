@@ -146,7 +146,8 @@ export const useTop8 = (pubkey?: string) => {
           loaded: from,
           build: (base) => ({ tags: top8Tags(base, people), content: base?.content ?? '' }),
         });
-        const run = runRef.current;
+        // A page-load read still running must not put the old list back over the saved one.
+        const run = ++runRef.current;
         show(people, run);
         setLoaded({ id: event.id });
         setStatus('loaded');
@@ -155,7 +156,7 @@ export const useTop8 = (pubkey?: string) => {
         const latest = (e as { latest?: ListEvent }).latest;
         if (latest) {
           const list = top8People(latest.tags);
-          show(list, runRef.current);
+          show(list, ++runRef.current);
           setLoaded({ id: latest.id });
           setStatus('loaded');
           keepHeld(viewer, viewer, list, latest.id);

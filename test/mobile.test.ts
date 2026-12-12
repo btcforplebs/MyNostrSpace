@@ -118,3 +118,31 @@ test('trackVisualViewport follows the keyboard opening and closing, and stops cl
   // A browser without visualViewport: no-op.
   assert.doesNotThrow(() => trackVisualViewport(undefined, target)());
 });
+
+test('trackVisualViewport skips the write when the rounded numbers have not moved', () => {
+  const listeners = new Map<string, () => void>();
+  const vv = {
+    height: 844,
+    offsetTop: 0,
+    addEventListener: (t: string, fn: () => void) => listeners.set(t, fn),
+    removeEventListener: (t: string) => listeners.delete(t),
+  };
+  let writes = 0;
+  const target = { style: { setProperty: () => void writes++ } };
+  trackVisualViewport(vv, target);
+  assert.equal(writes, 2); // first paint: both vars
+  vv.height = 844.3; // sub-pixel jitter while scrolling: same rounded value
+  listeners.get('scroll')!();
+  listeners.get('resize')!();
+  assert.equal(writes, 2);
+  vv.height = 508;
+  listeners.get('resize')!();
+  assert.equal(writes, 4);
+});
+
+test('Navbar links mark the current page (NavLink, Home matched exactly)', () => {
+  const nav = readFileSync(join(SRC, 'components/Shared/Navbar.tsx'), 'utf8');
+  const bar = nav.slice(nav.indexOf('<nav className="navbar-container">'), nav.indexOf('</nav>'));
+  assert.doesNotMatch(bar, /<Link\b/);
+  assert.match(bar, /<NavLink to="\/" end>\s*Home\s*<\/NavLink>/);
+});

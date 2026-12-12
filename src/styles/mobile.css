@@ -123,9 +123,9 @@
     --tap-pad: max(4px, calc((45px - 1lh) / 2));
     display: inline-block;
     min-width: 44px;
-    padding-block: 14px;
+    /* Browsers without the lh unit (Safari < 16.4, Chrome < 109) make these invalid at computed-value time,
+       so padding and margin fall back to 0: no bigger tap area there, nothing breaks. */
     padding-block: var(--tap-pad);
-    margin-block: -14px;
     margin-block: calc(-1 * var(--tap-pad));
   }
 

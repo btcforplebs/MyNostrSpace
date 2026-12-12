@@ -1,4 +1,4 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useState } from 'react';
 import { useNostr } from '../../context/NostrContext';
 import './Navbar.css';
@@ -90,18 +90,22 @@ export const Navbar = () => {
       {/* Blue Nav Bar */}
       <nav className="navbar-container">
         <div className="navbar-container-inner">
-          <Link to="/">Home</Link> | <Link to="/browse">Browse</Link> | <Link to="/film">Film</Link>{' '}
-          | <Link to="/blogs">Blog</Link> | <Link to="/calendar">Calendar</Link> |{' '}
-          <Link to="/videos">Videos</Link> | <Link to="/photos">Photos</Link> |{' '}
-          <Link to="/music">Music</Link> | <Link to="/recipes">Recipes</Link> |{' '}
-          <Link to="/marketplace">Marketplace</Link> | <Link to="/livestreams">Livestreams</Link> |{' '}
-          <Link to="/rooms">Rooms</Link> | <Link to="/games">Games</Link> |{' '}
-          <Link to="/relays">Relays</Link> | <Link to="/badges">Badges</Link>
+          <NavLink to="/" end>
+            Home
+          </NavLink>{' '}
+          | <NavLink to="/browse">Browse</NavLink> | <NavLink to="/film">Film</NavLink> |{' '}
+          <NavLink to="/blogs">Blog</NavLink> | <NavLink to="/calendar">Calendar</NavLink> |{' '}
+          <NavLink to="/videos">Videos</NavLink> | <NavLink to="/photos">Photos</NavLink> |{' '}
+          <NavLink to="/music">Music</NavLink> | <NavLink to="/recipes">Recipes</NavLink> |{' '}
+          <NavLink to="/marketplace">Marketplace</NavLink> |{' '}
+          <NavLink to="/livestreams">Livestreams</NavLink> | <NavLink to="/rooms">Rooms</NavLink> |{' '}
+          <NavLink to="/games">Games</NavLink> | <NavLink to="/relays">Relays</NavLink> |{' '}
+          <NavLink to="/badges">Badges</NavLink>
           {user && (
             <>
               {' '}
-              | <Link to="/messages">Messages</Link> |{' '}
-              <Link to={`/p/${user.pubkey}`}>My Profile</Link>
+              | <NavLink to="/messages">Messages</NavLink> |{' '}
+              <NavLink to={`/p/${user.pubkey}`}>My Profile</NavLink>
             </>
           )}
         </div>

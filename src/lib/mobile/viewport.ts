@@ -35,10 +35,16 @@ export function trackVisualViewport(
 ): () => void {
   if (!vv) return () => {};
   let queued = false;
+  // A custom property changed on <html> restyles the whole document, and visualViewport fires on every
+  // scroll frame; write only when the rounded numbers actually move.
+  let last = '';
   const write = () => {
     queued = false;
     const vars = viewportVars(vv);
     if (!vars) return;
+    const key = `${vars['--vv-height']} ${vars['--vv-top']}`;
+    if (key === last) return;
+    last = key;
     for (const [k, v] of Object.entries(vars)) target.style.setProperty(k, v);
   };
   const onChange = () => {

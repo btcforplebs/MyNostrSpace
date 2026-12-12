@@ -1,5 +1,14 @@
-import { useEffect, useState } from 'react';
-import { NDKEvent, NDKKind, NDKSubscriptionCacheUsage } from '@nostr-dev-kit/ndk';
+import { useCallback, useEffect, useState } from 'react';
+import { NDKEvent, NDKKind, NDKSubscriptionCacheUsage, type NostrEvent } from '@nostr-dev-kit/ndk';
+import {
+  EXTENDED_D,
+  EXTENDED_KIND,
+  extendedContent,
+  parseExtended,
+  type Loaded,
+} from '../utils/addressable';
+import { saveOwnAddressable } from '../utils/addressableWrite';
+import type { ListEvent } from '../utils/listSafety';
 import { useNostr } from '../context/NostrContext';
 
 export interface ExtendedProfileData {
@@ -27,16 +36,27 @@ export interface ExtendedProfileData {
     heroes?: string;
   };
   themeUrl?: string; // Blossom URL for CSS
+  /** "Who I'd like to meet" on the profile. */
+  meet?: string;
 }
+
+/**
+ * loading: not answered yet. loaded: answered (`event` null = this account has none). error: the read failed.
+ * Only `loaded` may feed a save (EditProfilePage); the save re-reads from the relays anyway (saveExtended).
+ */
+export type ExtendedStatus = 'loading' | 'loaded' | 'error';
 
 export const useExtendedProfile = (pubkey?: string) => {
   const { ndk } = useNostr();
   const [data, setData] = useState<ExtendedProfileData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState<ExtendedStatus>('loading');
   const [event, setEvent] = useState<NDKEvent | null>(null);
 
   useEffect(() => {
     if (!pubkey || !ndk) return;
+    let cancelled = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setStatus('loading');
 
     const fetchExtendedProfile = async () => {
       try {
@@ -51,49 +71,67 @@ export const useExtendedProfile = (pubkey?: string) => {
         // Fetch Parameterized Replaceable Event using Cache
         const e = await ndk.fetchEvent(
           {
-            kinds: [30001 as NDKKind],
+            kinds: [EXTENDED_KIND as NDKKind],
             authors: [hexPubkey],
-            '#d': ['mynostrspace_v1'],
+            '#d': [EXTENDED_D],
           },
           { cacheUsage: NDKSubscriptionCacheUsage.CACHE_FIRST }
         );
-
-        if (e) {
-          setEvent(e);
-          try {
-            const parsed = JSON.parse(e.content);
-            setData(parsed);
-          } catch (err) {
-            console.error('Failed to parse extended profile content', err);
-          }
-        } else {
-          setData(null);
-        }
+        if (cancelled) return;
+        setEvent(e ?? null);
+        setData(e ? (parseExtended(e.content) as ExtendedProfileData) : null);
+        setStatus('loaded');
       } catch (e) {
         console.error('Error fetching extended profile', e);
-      } finally {
-        setLoading(false);
+        if (!cancelled) setStatus('error');
       }
     };
 
     fetchExtendedProfile();
+    return () => {
+      cancelled = true;
+    };
   }, [ndk, pubkey]);
 
-  const publish = async (newData: ExtendedProfileData) => {
-    if (!ndk) return;
+  /**
+   * Saves the form as the signed-in user's extended details, built on `from` (the copy the form was filled from:
+   * null = none, undefined = never loaded) and only when that is still the newest copy on the relays. Keys the form
+   * doesn't know are kept. Throws ListNotSaved (refused; the hook then holds the relays' copy) or an Error.
+   */
+  const publish = useCallback(
+    async (newData: ExtendedProfileData, from: Loaded | undefined) => {
+      if (!ndk) throw new Error('Not logged in.');
+      try {
+        const e = await saveOwnAddressable(ndk, {
+          kind: EXTENDED_KIND,
+          d: EXTENDED_D,
+          loaded: from,
+          build: (base) => ({
+            tags: [
+              ['d', EXTENDED_D],
+              ...(base?.tags ?? [])
+                .filter((t) => t[0] !== 'd' && t[0] !== 'client')
+                .map((t) => [...t]),
+              ['client', 'MyNostrSpace'],
+            ],
+            content: extendedContent(base?.content, newData as Record<string, unknown>),
+          }),
+        });
+        setData(parseExtended(e.content) as ExtendedProfileData);
+        setEvent(e);
+        setStatus('loaded');
+      } catch (err) {
+        const latest = (err as { latest?: ListEvent }).latest;
+        if (latest) {
+          setData(parseExtended(latest.content) as ExtendedProfileData);
+          setEvent(new NDKEvent(ndk, latest as NostrEvent));
+          setStatus('loaded');
+        }
+        throw err;
+      }
+    },
+    [ndk]
+  );
 
-    const e = new NDKEvent(ndk);
-    e.kind = 30001 as NDKKind;
-    e.content = JSON.stringify(newData);
-    e.tags = [
-      ['d', 'mynostrspace_v1'],
-      ['client', 'MyNostrSpace'],
-    ];
-
-    await e.publish();
-    setData(newData);
-    setEvent(e);
-  };
-
-  return { data, loading, publish, event };
+  return { data, loading: status === 'loading', status, publish, event };
 };

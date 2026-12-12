@@ -22,7 +22,7 @@ export interface RelayAnswer {
   /** False only when the socket failed to connect (then it drops out of `reached`). */
   connected: boolean;
 }
-export type ListFilter = { kinds: number[]; authors: string[] };
+export type ListFilter = { kinds: number[]; authors: string[]; '#d'?: string[] };
 export type AskRelay = (url: string, filter: ListFilter) => Promise<RelayAnswer>;
 
 const ASK_MS = 6000;
@@ -92,6 +92,8 @@ export interface ReadOptions {
   ownFor10002?: string[];
   verify?: (e: ListEvent) => boolean;
   at?: number;
+  /** For an addressable kind (30000-39999): only the copy with this `d` tag (asked with `#d`, checked again here). */
+  d?: string;
 }
 
 /** The newest kind 10002 of `pubkey` from `lookup` and purplepag.es (only decides which relays are "own"). */
@@ -128,7 +130,10 @@ export async function readOwnList(
     own = relayListUrls(relayList);
     writeRelays = writeRelaysOf(relayList);
   }
-  const filter = { kinds: [kind], authors: [pubkey] };
+  const filter: ListFilter = { kinds: [kind], authors: [pubkey] };
+  if (opts.d !== undefined) filter['#d'] = [opts.d];
+  const hasD = (e: ListEvent) =>
+    opts.d === undefined || e.tags?.some((t) => t[0] === 'd' && (t[1] ?? '') === opts.d);
   // The app's relays are asked too, as extra sources for the base only (they never count as own answers): a list
   // published through the app's default pool may live only there, and "no list" must not be decided without them.
   const urls = uniq([...own, ...opts.lookup.map(normalizeRelay), INDEX_RELAY]);
@@ -138,7 +143,7 @@ export async function readOwnList(
   const isOwn = (i: number) => own.includes(urls[i]);
   const mine = replies
     .flatMap((r) => r.events)
-    .filter((e) => e?.kind === kind && e.pubkey === pubkey && verify(e));
+    .filter((e) => e?.kind === kind && e.pubkey === pubkey && hasD(e) && verify(e));
   const seen = mine.filter((e) => e.created_at < at + MAX_SKEW);
   const read: ListRead = {
     base: newestOf(seen, pubkey, kind, at),

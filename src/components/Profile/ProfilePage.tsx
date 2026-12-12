@@ -150,7 +150,7 @@ const ProfilePage = () => {
             Content from this user has been blocked according to your settings.
           </p>
           <div style={{ marginTop: '20px' }}>
-            <Link to="/" style={{ color: '#003399', fontWeight: 'bold' }}>
+            <Link to="/" className="back-link" style={{ color: '#003399', fontWeight: 'bold' }}>
               &laquo; Back to Home
             </Link>
           </div>

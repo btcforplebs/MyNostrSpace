@@ -1,6 +1,7 @@
 .audio-room-page-container {
   background-color: var(--myspace-bg, #e5e5e5);
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .audio-room-wrapper {
@@ -8,12 +9,14 @@
   margin: 0 auto;
   background: white;
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .audio-room-loading-screen {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
+  min-height: 100dvh;
   background: white;
 }
 

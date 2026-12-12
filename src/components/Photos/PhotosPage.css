@@ -3,6 +3,7 @@
 .pp-page-container {
   background-color: var(--myspace-bg);
   min-height: 100vh;
+  min-height: 100dvh;
   font-family: var(--myspace-font-family);
 }
 
@@ -13,6 +14,7 @@
   background-color: var(--myspace-bg-content);
   box-shadow: var(--myspace-shadow-md);
   min-height: 100vh;
+  min-height: 100dvh;
   display: block !important;
   width: 100%;
 }

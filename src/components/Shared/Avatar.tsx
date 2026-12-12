@@ -72,13 +72,10 @@ export const Avatar: React.FC<AvatarProps> = ({
         }}
         onClick={onClick}
       >
-        <svg
-          width={size}
-          height={size}
-          viewBox={`0 0 ${size} ${size}`}
-          style={{ position: 'absolute', top: 0, left: 0 }}
-        >
-          <rect width={size} height={size} fill={bgColor} />
+        {/* Fills the box, not `size`: a stylesheet that shrinks the avatar (the phone layout does) gets a whole
+            square with centred initials, not the corner of a full-size one. The initials keep their pixel size. */}
+        <svg width="100%" height="100%" style={{ position: 'absolute', top: 0, left: 0 }}>
+          <rect width="100%" height="100%" fill={bgColor} />
           <text
             x="50%"
             y="50%"

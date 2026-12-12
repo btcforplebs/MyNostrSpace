@@ -213,6 +213,7 @@ export const LivestreamsPage = () => {
             margin: 0 auto;
             background: white;
             min-height: 100vh;
+            min-height: 100dvh;
         }
         .livestreams-content {
             padding: 20px;

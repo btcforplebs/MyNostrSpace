@@ -492,6 +492,7 @@ export const ThreadPage = () => {
           <div style={{ marginBottom: '10px' }}>
             <Link
               to="/"
+              className="back-link"
               style={{
                 color: 'var(--myspace-link)',
                 fontSize: '9pt',
@@ -571,6 +572,7 @@ export const ThreadPage = () => {
         .thread-page-container {
           background-color: var(--myspace-bg);
           min-height: 100vh;
+          min-height: 100dvh;
           font-family: verdana, arial, sans-serif, helvetica;
           padding: 0;
         }
@@ -579,6 +581,7 @@ export const ThreadPage = () => {
           margin: 0 auto;
           background-color: var(--myspace-bg-content);
           min-height: 100vh;
+          min-height: 100dvh;
           box-shadow: 0 0 15px rgba(0,0,0,0.1);
         }
         .thread-content {

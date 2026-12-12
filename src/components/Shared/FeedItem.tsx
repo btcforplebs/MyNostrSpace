@@ -321,7 +321,11 @@ const FeedItemInner: React.FC<FeedItemProps> = ({ event, hideThreadButton = fals
 
         {!hideThreadButton && (
           <div style={{ marginTop: '5px' }}>
-            <Link to={`/thread/${noteId}`} style={{ fontSize: '7.5pt', color: '#003399' }}>
+            <Link
+              to={`/thread/${noteId}`}
+              className="show-thread-link"
+              style={{ fontSize: '7.5pt', color: '#003399' }}
+            >
               View full thread
             </Link>
           </div>

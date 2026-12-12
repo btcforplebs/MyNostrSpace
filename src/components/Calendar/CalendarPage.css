@@ -6,6 +6,7 @@
   margin: 0 auto;
   background-color: var(--myspace-bg-content);
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .calendar-container {

@@ -157,6 +157,7 @@ const FriendsPage = () => {
           margin: 0 auto;
           background: white;
           min-height: 100vh;
+          min-height: 100dvh;
           font-family: verdana, arial, sans-serif;
         }
         .friends-page-content {

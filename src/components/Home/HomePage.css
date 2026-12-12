@@ -3,6 +3,7 @@
 .home-page-container {
   background-color: var(--myspace-bg);
   min-height: 100vh;
+  min-height: 100dvh;
   font-family: var(--myspace-font-family);
   color: var(--myspace-text);
   padding: 0;
@@ -14,6 +15,7 @@
   background-color: var(--myspace-bg-content);
   box-shadow: var(--myspace-shadow-md);
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .home-content {

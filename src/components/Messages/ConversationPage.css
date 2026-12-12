@@ -4,12 +4,14 @@
   background-color: var(--myspace-bg-content);
   box-shadow: var(--myspace-shadow-md);
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .conversation-page {
   display: flex;
   flex-direction: column;
   height: calc(100vh - 60px);
+  height: calc(100dvh - 60px);
   background-color: var(--myspace-bg-content);
   font-family: var(--myspace-font-family);
 }
@@ -124,6 +126,7 @@
   align-items: center;
   justify-content: center;
   height: 100vh;
+  height: 100dvh;
   gap: var(--myspace-spacing-xl);
 }
 
@@ -146,6 +149,7 @@
 @media (max-width: 768px) {
   .conversation-page {
     height: calc(100vh - 60px);
+    height: calc(100dvh - 60px);
   }
 
   .conversation-header {
@@ -164,6 +168,7 @@
 @media (max-width: 480px) {
   .conversation-page {
     height: 100vh;
+    height: 100dvh;
   }
 
   .conversation-header {

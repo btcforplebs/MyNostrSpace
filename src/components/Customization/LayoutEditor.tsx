@@ -201,6 +201,7 @@ body {
     background: #ff71ce !important; /* Pink base */
     background-image: linear-gradient(to bottom, #ff71ce, #01cdfe) !important;
     min-height: 100vh; 
+    min-height: 100dvh;
 }
 .profile-container, .home-content {
     background: rgba(255, 255, 255, 0.9) !important;
@@ -399,6 +400,7 @@ export const LayoutEditor = () => {
                     margin: 0 auto;
                     background: #fff;
                     min-height: 100vh;
+                    min-height: 100dvh;
                     border: 1px solid #ccc;
                 }
                 .editor-wrapper {

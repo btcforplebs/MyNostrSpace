@@ -1,0 +1,356 @@
+/*
+ * Phone layer (Safari on iOS, Chrome on Android). Every rule sits under max-width: 768px, so a desktop
+ * window gets none of it. Route stylesheets load after this one (one chunk per page), so selectors start
+ * with `html` to win over a page rule of the same weight. test/mobile.test.ts keeps the guarantees.
+ *
+ * - Tap targets: 44px for buttons, fields, tabs and the links that act like buttons.
+ * - Notched phones: content keeps clear of env(safe-area-inset-*).
+ * - Nothing scrolls sideways: long words wrap, media fits, the page clips what still pokes out.
+ * - Dialogs sit at the bottom of the screen (thumb reach) and scroll inside when tall.
+ */
+
+@media (max-width: 768px) {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  html body {
+    overflow-wrap: break-word;
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+    -webkit-tap-highlight-color: rgba(0, 51, 153, 0.15);
+  }
+
+  /* A note with a 400-character URL must not widen the page; real causes are still fixed where found. */
+  html .app-container {
+    overflow-x: clip;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  html img,
+  html video {
+    max-width: 100%;
+  }
+
+  html video {
+    height: auto;
+  }
+
+  html iframe {
+    max-width: 100%;
+  }
+
+  /* ---- Tap targets ---- */
+  html button,
+  html select,
+  html [role='button'],
+  html input[type='submit'],
+  html input[type='button'] {
+    min-height: 44px;
+    min-width: 44px;
+    touch-action: manipulation;
+  }
+
+  html
+    input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not(
+      [type='color']
+    ):not([type='hidden']),
+  html select,
+  html textarea {
+    min-height: 44px;
+  }
+
+  html input[type='checkbox'],
+  html input[type='radio'] {
+    width: 22px;
+    height: 22px;
+  }
+
+  /* Links that act as buttons: a row of them, or a link standing on its own line. */
+  html .interaction-bar {
+    gap: 0 !important;
+    row-gap: 0 !important;
+    align-items: center;
+  }
+
+  html .interaction-bar > a,
+  html .interaction-bar > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 6px;
+  }
+
+  html .interaction-bar .interaction-separator {
+    display: none;
+  }
+
+  /*
+   * Names and titles in lists: the target grows to 44px tall while the row keeps its height. Padding of
+   * (45px - one line) / 2 (half a pixel spare for rounding) above and below, cancelled by the same negative margin, so nothing moves.
+   */
+  html .feed-user-name,
+  html .feed-author,
+  html .comment-author-name,
+  html .bp-author-name,
+  html .bp-card-title a,
+  html .track-title,
+  html .track-artist-link,
+  html .nsong-title,
+  html .nsong-sub a,
+  html .article-author-name a,
+  html .show-thread-link,
+  html .feed-meta a,
+  html .np-lead-headline a,
+  html .np-section h3 a,
+  html .np-section .np-byline a,
+  html .blurb-content a,
+  html .repost-header a,
+  html .vp-video-author,
+  html .vp-modal-author,
+  html .rp-recipe-author,
+  html .reply-card-author,
+  html .pp-photo-author,
+  html .pp-modal-author,
+  html .post-search-author,
+  html .notification-user-name,
+  html .author-name,
+  html a.chat-author,
+  html .chat-author a {
+    --tap-pad: max(4px, calc((45px - 1lh) / 2));
+    display: inline-block;
+    min-width: 44px;
+    padding-block: 14px;
+    padding-block: var(--tap-pad);
+    margin-block: -14px;
+    margin-block: calc(-1 * var(--tap-pad));
+  }
+
+  html .np-picker label {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  html .bp-card-left a {
+    display: block;
+  }
+
+  html .composer-textarea {
+    min-height: 44px;
+  }
+
+  html .quick-links a,
+  html .header-links a,
+  html .contact-box a,
+  html .galaxy-item,
+  html .np-continued,
+  html .wavlake-link-under,
+  html .back-link,
+  html .remove-btn,
+  html .reset-btn,
+  html .save-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  /* ---- Header and blue nav ---- */
+  html .navbar-wrapper {
+    padding-top: env(safe-area-inset-top);
+  }
+
+  html .navbar-header {
+    padding: 10px 12px 8px;
+    gap: 8px;
+  }
+
+  html .header-right {
+    width: 100%;
+    gap: 4px;
+  }
+
+  html .header-links a {
+    padding: 0 10px;
+  }
+
+  html .header-search,
+  html .header-search form {
+    width: 100%;
+    align-items: stretch;
+  }
+
+  html .header-search input {
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    padding: 8px 10px;
+  }
+
+  /* One row the thumb can swipe, instead of four wrapped rows of 16px links. */
+  html .navbar-container {
+    padding: 0;
+    position: relative;
+  }
+
+  html .navbar-container-inner {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding: 0 max(4px, env(safe-area-inset-left));
+    font-size: 0; /* hides the " | " text between links */
+  }
+
+  html .navbar-container-inner::-webkit-scrollbar {
+    display: none;
+  }
+
+  html .navbar-container a {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 12px;
+    margin: 0;
+    font-size: 15px;
+    scroll-snap-align: start;
+    white-space: nowrap;
+  }
+
+  html .navbar-container a.active,
+  html .navbar-container a[aria-current='page'] {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+
+  /* Edge fade: says "there is more this way". */
+  html .navbar-container::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 24px;
+    pointer-events: none;
+    background: linear-gradient(to right, rgba(0, 51, 153, 0), var(--myspace-blue-dark));
+  }
+
+  /* ---- Dialogs: bottom sheets ---- */
+  html .modal-overlay,
+  html .vp-modal-overlay,
+  html .film-modal-overlay,
+  html .rp-modal-overlay,
+  html .marketplace-modal-overlay,
+  html .create-room-modal-overlay,
+  html .badge-modal-overlay,
+  html .blog-editor-overlay,
+  html .media-upload-overlay {
+    align-items: flex-end !important;
+    padding: 0 !important;
+  }
+
+  html .modal-overlay > *,
+  html .vp-modal-overlay > *,
+  html .film-modal-overlay > *,
+  html .rp-modal-overlay > *,
+  html .marketplace-modal-overlay > *,
+  html .create-room-modal-overlay > *,
+  html .badge-modal-overlay > *,
+  html .blog-editor-overlay > *,
+  html .media-upload-overlay > * {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 92vh;
+    max-height: 92dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin: 0 !important;
+    border-radius: 12px 12px 0 0;
+    padding-bottom: max(16px, env(safe-area-inset-bottom)) !important;
+    box-sizing: border-box;
+  }
+
+  /* Inline-styled dialogs in the interaction bar (zap QR, repost confirm). */
+  html .zap-modal,
+  html .repost-confirm-modal {
+    top: auto !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    transform: none !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    max-height: 92dvh;
+    overflow-y: auto;
+    border-radius: 12px 12px 0 0;
+    padding-bottom: max(20px, env(safe-area-inset-bottom)) !important;
+  }
+
+  html .zap-modal button,
+  html .repost-confirm-modal button {
+    flex: 1;
+  }
+
+  /* Photo viewers stay centred (a photo is not a form); their close button sits in the corner. */
+  html .pp-modal-overlay {
+    padding: 0;
+  }
+
+  html .pp-close-btn,
+  html .lightbox-close {
+    position: fixed !important;
+    top: max(8px, env(safe-area-inset-top)) !important;
+    right: max(8px, env(safe-area-inset-right)) !important;
+    width: 48px;
+    height: 48px;
+    padding: 0 !important;
+    line-height: 1;
+    background: rgba(0, 0, 0, 0.5) !important;
+    border-radius: 50%;
+  }
+
+  /* ---- Messages: a full-screen chat whose composer rides above the keyboard ---- */
+  html .conversation-page {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: var(--vv-top, 0px);
+    height: 100vh;
+    height: var(--vv-height, 100dvh);
+    z-index: 900;
+    padding-top: env(safe-area-inset-top);
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+    box-sizing: border-box;
+  }
+
+  html .conversation-messages {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  html .message-composer,
+  html .composer-container {
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+
+  html .composer-send-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  html .back-button {
+    min-height: 44px;
+  }
+}

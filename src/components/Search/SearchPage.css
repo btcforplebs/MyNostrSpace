@@ -5,6 +5,7 @@
   margin: 0 auto;
   background-color: var(--myspace-bg);
   min-height: 100vh;
+  min-height: 100dvh;
   font-family: var(--myspace-font-family);
 }
 

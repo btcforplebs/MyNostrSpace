@@ -44,6 +44,8 @@ export const Lightbox = () => {
           }}
         />
         <button
+          className="lightbox-close"
+          aria-label="Close"
           onClick={closeLightbox}
           style={{
             position: 'absolute',

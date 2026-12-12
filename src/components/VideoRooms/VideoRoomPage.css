@@ -1,6 +1,7 @@
 /* Video Room Page Styles - MySpace Theme */
 .video-room-loading-screen {
   min-height: 100vh;
+  min-height: 100dvh;
   background-color: var(--myspace-bg, #e5e5e5);
 }
 
@@ -15,6 +16,7 @@
 
 .video-room-page-container {
   min-height: 100vh;
+  min-height: 100dvh;
   background-color: var(--myspace-bg, #e5e5e5);
 }
 

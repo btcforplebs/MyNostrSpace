@@ -2,6 +2,7 @@
 
 .rp-page-container {
   min-height: 100vh;
+  min-height: 100dvh;
   background-color: var(--myspace-bg);
   font-family: var(--myspace-font-family);
 }

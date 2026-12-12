@@ -64,6 +64,10 @@ export const Avatar: React.FC<AvatarProps> = ({
           fontSize: size > 40 ? '18px' : '14px',
           fontFamily: 'system-ui, -apple-system, sans-serif',
           flexShrink: 0,
+          // The SVG below is absolutely placed: without these it draws relative to some outer box (it leaked out
+          // of scroll lists, e.g. the Top 8 editor's friend list).
+          position: 'relative',
+          overflow: 'hidden',
           ...style,
         }}
         onClick={onClick}
@@ -72,7 +76,7 @@ export const Avatar: React.FC<AvatarProps> = ({
           width={size}
           height={size}
           viewBox={`0 0 ${size} ${size}`}
-          style={{ position: 'absolute' }}
+          style={{ position: 'absolute', top: 0, left: 0 }}
         >
           <rect width={size} height={size} fill={bgColor} />
           <text

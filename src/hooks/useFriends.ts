@@ -4,7 +4,7 @@ import { editedTags, listEntries, ListNotSaved } from '../utils/listSafety';
 import { writeSafeList } from '../utils/safeListWrite';
 import { useNostr } from '../context/NostrContext';
 import { useBlockList } from './useBlockList';
-import { wantProfiles } from './profileCache';
+import { userWithProfile, wantProfiles } from './profileCache';
 
 export const useFriends = (pubkey?: string) => {
   const { ndk } = useNostr();
@@ -49,7 +49,8 @@ export const useFriends = (pubkey?: string) => {
       try {
         // One batched kind 0 lookup for all of them (profileCache), not one per user.
         await wantProfiles(ndk, pubkeys);
-        return pubkeys.map((pk) => ndk.getUser({ pubkey: pk }));
+        // The profiles live in profileCache, not on NDKUser (ndk.getUser makes a new object every call).
+        return pubkeys.map((pk) => userWithProfile(ndk, pk));
       } catch (e) {
         console.error('Error fetching profiles', e);
         return [];

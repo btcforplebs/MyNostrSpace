@@ -1,0 +1,47 @@
+// Signing and sending one of the account's own whole-event addressable saves (Top 8, extended profile details) by
+// the rule in addressable.ts: re-read from the relays right before signing, refuse when the read isn't trustworthy
+// or the relays hold a copy other than the one the page loaded, date it after the old copy, and send it to the
+// account's write relays plus the app's relays (where earlier saves went).
+import { NDKEvent, NDKRelaySet, type NDKKind } from '@nostr-dev-kit/ndk';
+import type NDK from '@nostr-dev-kit/ndk';
+import { ListNotSaved, nextCreatedAt, type ListEvent } from './listSafety.ts';
+import { readOwnList, type AskRelay } from './listRead.ts';
+import { addressableRefusal, type Loaded } from './addressable.ts';
+
+export interface AddressableSave {
+  kind: number;
+  d: string;
+  /** The copy the page loaded (null: it loaded "none"; undefined: it never finished loading). */
+  loaded: Loaded | undefined;
+  /** Builds the new event from the fresh copy (the one the page loaded). */
+  build: (base: ListEvent | undefined) => { tags: string[][]; content: string };
+  ask?: AskRelay;
+}
+
+/** -> the signed and sent event. Throws ListNotSaved (nothing signed, `.latest` = the relays' copy) when refused. */
+export async function saveOwnAddressable(ndk: NDK, opts: AddressableSave): Promise<NDKEvent> {
+  const pubkey = ndk.activeUser?.pubkey;
+  if (!pubkey) throw new Error('Not logged in.');
+  const { read, writeRelays } = await readOwnList(pubkey, opts.kind, {
+    ask: opts.ask,
+    lookup: [...ndk.explicitRelayUrls],
+    d: opts.d,
+  });
+  const refusal = addressableRefusal(opts.kind, read, opts.loaded);
+  if (refusal) throw new ListNotSaved(refusal, read.base);
+
+  const { tags, content } = opts.build(read.base);
+  const event = new NDKEvent(ndk);
+  event.kind = opts.kind as NDKKind;
+  event.tags = tags;
+  event.content = content;
+  event.created_at = nextCreatedAt(read.base);
+  await event.sign();
+  if (event.pubkey !== pubkey)
+    throw new Error('Your signer signed with a different key. Nothing was sent.');
+
+  const urls = [...new Set([...writeRelays, ...ndk.explicitRelayUrls])];
+  const published = await event.publish(NDKRelaySet.fromRelayUrls(urls, ndk));
+  if (!published.size) throw new Error(`No relay took it (0 of ${urls.length}).`);
+  return event;
+}

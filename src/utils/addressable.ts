@@ -1,0 +1,110 @@
+// The save rule for the account's own addressable events that a page edits as a whole: the Top 8 (kind 30000
+// d=top8) and the extended profile details (kind 30001 d=mynostrspace_v1). A save replaces the whole event, so it
+// may only be built on the copy the page loaded, and only when that is still the newest copy on the relays (the
+// same read rule as kind 0 and the lists, listSafety.ts readRefusal). Pure functions only (tested with node --test).
+import { readRefusal, type ListEvent, type ListRead, type Refusal } from './listSafety.ts';
+
+export const TOP8_KIND = 30000;
+export const TOP8_D = 'top8';
+export const EXTENDED_KIND = 30001;
+export const EXTENDED_D = 'mynostrspace_v1';
+
+/** The copy a page loaded: an event id, or null when the page loaded "you have none". */
+export type Loaded = Pick<ListEvent, 'id'> | null;
+
+/**
+ * Why this save may not be signed, or null if it may. `loaded` is what the page's form was filled from; undefined
+ * means the page never finished loading (always refused: an empty form would replace the real copy).
+ */
+export function addressableRefusal(
+  kind: number,
+  read: ListRead,
+  loaded: Loaded | undefined
+): Refusal | null {
+  const name = kind === TOP8_KIND ? 'Top 8' : 'extended profile details';
+  if (loaded === undefined)
+    return {
+      code: 'notLoaded',
+      text: `Your ${name} had not loaded when you saved, so saving would have replaced it. Nothing was changed. Try again once it has loaded.`,
+    };
+  const r = readRefusal(kind, read);
+  if (r) return r;
+  if ((read.base?.id ?? null) === (loaded?.id ?? null)) return null;
+  if (loaded === null)
+    return {
+      code: 'notLoaded',
+      text: `Your ${name} had not loaded when you saved, so saving would have replaced it. It has been reloaded; make your change again. Nothing was changed.`,
+    };
+  return {
+    code: 'changed',
+    text: `Your ${name} changed in another app since this page loaded. It has been reloaded; make your change again. Nothing was changed.`,
+  };
+}
+
+/** The Top 8's people from its `p` tags: valid hex keys, each once, at most 8, in order. */
+export function top8People(tags: string[][] | undefined): string[] {
+  const out: string[] = [];
+  for (const t of tags ?? []) {
+    if (t[0] !== 'p' || !/^[0-9a-f]{64}$/.test(t[1] ?? '') || out.includes(t[1])) continue;
+    out.push(t[1]);
+    if (out.length === 8) break;
+  }
+  return out;
+}
+
+/**
+ * The new Top 8's tags: the base's other tags kept (a title or anything another app added), its `p` tags replaced
+ * by `people` in order, one `client` tag.
+ */
+export function top8Tags(base: Pick<ListEvent, 'tags'> | undefined, people: string[]): string[][] {
+  const kept = (base?.tags ?? []).filter((t) => t[0] !== 'p' && t[0] !== 'd' && t[0] !== 'client');
+  return [
+    ['d', TOP8_D],
+    ...kept.map((t) => [...t]),
+    ['client', 'MyNostrSpace'],
+    ...people.map((pk) => ['p', pk]),
+  ];
+}
+
+/** The extended details object from a kind 30001 content, or {} when it isn't a JSON object. */
+export function parseExtended(raw: string | undefined): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const v = JSON.parse(raw);
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The new content: the base's keys kept (ones this form doesn't know too), the form's keys on top. */
+export function extendedContent(raw: string | undefined, form: Record<string, unknown>): string {
+  return JSON.stringify({ ...parseExtended(raw), ...form });
+}
+
+/** `list` with item `i` moved by `delta` places (clamped); the same array when it can't move. */
+export function moveItem<T>(list: T[], i: number, delta: number): T[] {
+  const j = Math.max(0, Math.min(list.length - 1, i + delta));
+  if (i < 0 || i >= list.length || i === j) return list;
+  const out = [...list];
+  const [it] = out.splice(i, 1);
+  out.splice(j, 0, it);
+  return out;
+}
+
+/** Deep-equal for the JSON-shaped form data (key order ignored). */
+export function sameData(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a as object).filter(
+    (k) => (a as Record<string, unknown>)[k] !== undefined
+  );
+  const kb = Object.keys(b as object).filter(
+    (k) => (b as Record<string, unknown>)[k] !== undefined
+  );
+  if (ka.length !== kb.length) return false;
+  return ka.every((k) =>
+    sameData((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])
+  );
+}

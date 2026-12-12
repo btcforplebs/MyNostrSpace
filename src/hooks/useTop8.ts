@@ -1,100 +1,172 @@
-import { useEffect, useState, useCallback } from 'react';
-import { NDKUser, NDKEvent, NDKKind } from '@nostr-dev-kit/ndk';
+import { useEffect, useState, useCallback, useRef } from 'react';
+import { NDKUser, NDKKind, type NDKEvent } from '@nostr-dev-kit/ndk';
+import type NDK from '@nostr-dev-kit/ndk';
 import { useNostr } from '../context/NostrContext';
-import { getCachedData, setCachedData } from '../utils/cache';
-import { wantProfiles } from './profileCache';
+import { accountKey } from '../lib/account/session';
+import { TOP8_D, TOP8_KIND, top8People, top8Tags, type Loaded } from '../utils/addressable';
+import { saveOwnAddressable } from '../utils/addressableWrite';
+import type { ListEvent } from '../utils/listSafety';
+import { userWithProfile, wantProfiles } from './profileCache';
+
+/** How long the profile page waits before it stops saying "Loading Top 8" (the read keeps going). */
+const TOP8_WAIT_MS = 3000;
+const CACHE_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * - loading: nothing known yet
+ * - loaded: the relays answered (with a Top 8, or with none); `loaded` is that copy
+ * - cached: this browser's copy is shown, the relays haven't answered yet
+ * - timedOut: no answer within TOP8_WAIT_MS and nothing cached; a late answer still lands
+ */
+export type Top8Status = 'loading' | 'loaded' | 'cached' | 'timedOut';
+
+interface Held {
+  pubkeys: string[];
+  id: string | null;
+  expiry: number;
+}
+
+// Kept per signed-in account (mns:<viewer>:top8:<owner>) so sign-out (forgetAccount) wipes it; nothing is kept for a
+// signed-out visitor.
+function readHeld(viewer: string | undefined, owner: string): Held | null {
+  if (!viewer) return null;
+  try {
+    const held = JSON.parse(localStorage.getItem(accountKey(viewer, `top8:${owner}`)) ?? 'null');
+    if (!held || !Array.isArray(held.pubkeys) || typeof held.expiry !== 'number') return null;
+    if (Date.now() > held.expiry) return null;
+    return held as Held;
+  } catch {
+    return null;
+  }
+}
+function keepHeld(viewer: string | undefined, owner: string, pubkeys: string[], id: string | null) {
+  if (!viewer) return;
+  try {
+    const held: Held = { pubkeys, id, expiry: Date.now() + CACHE_TTL_MS };
+    localStorage.setItem(accountKey(viewer, `top8:${owner}`), JSON.stringify(held));
+  } catch {
+    /* quota */
+  }
+}
+
+function hexOf(ndk: NDK, pubkey: string): string {
+  if (pubkey.startsWith('npub') || pubkey.startsWith('nprofile')) {
+    return ndk.getUser({ [pubkey.startsWith('npub') ? 'npub' : 'nprofile']: pubkey }).pubkey;
+  }
+  return pubkey;
+}
 
 export const useTop8 = (pubkey?: string) => {
-  const { ndk } = useNostr();
+  const { ndk, user } = useNostr();
+  const viewer = user?.pubkey;
+  const [pubkeys, setPubkeys] = useState<string[]>([]);
   const [top8, setTop8] = useState<NDKUser[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState<Top8Status>('loading');
+  /** The copy the shown list came from: undefined until known (see addressable.ts). */
+  const [loaded, setLoaded] = useState<Loaded | undefined>(undefined);
+  const runRef = useRef(0);
 
-  const fetchTop8 = useCallback(async () => {
-    if (!pubkey || !ndk) return;
-
-    // Check cache
-    const cachedPubkeys = getCachedData<string[]>(`top8_${pubkey}`);
-    if (cachedPubkeys) {
-      const users = cachedPubkeys.map((pk) => ndk.getUser({ pubkey: pk }));
-      setTop8(users);
-      setLoading(false);
-      // One batched lookup for all eight (profileCache), then re-render with the profiles.
-      wantProfiles(ndk, cachedPubkeys)
-        .then(() => setTop8((prev) => [...prev]))
+  const show = useCallback(
+    (list: string[], run: number) => {
+      if (!ndk) return;
+      setPubkeys(list);
+      setTop8(list.map((pk) => userWithProfile(ndk, pk)));
+      // One batched lookup for all eight (profileCache); the names and pictures come in when it answers.
+      wantProfiles(ndk, list)
+        .then(() => {
+          if (runRef.current === run) setTop8(list.map((pk) => userWithProfile(ndk, pk)));
+        })
         .catch(() => {});
-    }
-
-    setLoading(!cachedPubkeys);
-    try {
-      let hexPubkey = pubkey;
-      if (pubkey.startsWith('npub') || pubkey.startsWith('nprofile')) {
-        const tempUser = ndk.getUser({
-          [pubkey.startsWith('npub') ? 'npub' : 'nprofile']: pubkey,
-        });
-        hexPubkey = tempUser.pubkey;
-      }
-
-      console.log(`Fetching Top 8 for ${hexPubkey}...`);
-      // Fetch Kind 30000 with d="top8" - add timeout
-      const event = await Promise.race([
-        ndk.fetchEvent({
-          kinds: [30000 as NDKKind],
-          authors: [hexPubkey],
-          '#d': ['top8'],
-        }),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000)),
-      ]);
-
-      if (event) {
-        console.log(`Top 8 event found for ${hexPubkey}`);
-        // Get all pubkeys from 'p' tags
-        const pPubkeys = event.tags.filter((t) => t[0] === 'p').map((t) => t[1]);
-
-        // Set initial list immediately with empty profiles
-        const users = pPubkeys.map((pk) => ndk.getUser({ pubkey: pk }));
-        setTop8(users);
-        setCachedData(`top8_${pubkey}`, pPubkeys);
-        setLoading(false);
-
-        // Background: one batched lookup for all of them (profileCache); profiles pop in when it answers.
-        wantProfiles(ndk, pPubkeys)
-          .then(() => setTop8((prev) => [...prev]))
-          .catch(() => {});
-      } else {
-        console.log(`No Top 8 event found for ${hexPubkey}`);
-        setTop8([]);
-        setLoading(false);
-      }
-    } catch (e) {
-      console.error('Error fetching Top 8', e);
-      setLoading(false);
-    }
-  }, [ndk, pubkey]);
+    },
+    [ndk]
+  );
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    fetchTop8();
-  }, [fetchTop8]);
+    if (!pubkey || !ndk) return;
+    const run = ++runRef.current;
+    const owner = hexOf(ndk, pubkey);
+    let answered = false;
 
-  const saveTop8 = async (newTop8: NDKUser[]) => {
-    if (!ndk) return;
-
-    try {
-      const event = new NDKEvent(ndk);
-      event.kind = 30000 as NDKKind;
-      event.tags = [
-        ['d', 'top8'],
-        ['client', 'MyNostrSpace'],
-        ...newTop8.map((u) => ['p', u.pubkey]),
-      ];
-      await event.publish();
-      setTop8(newTop8);
-      alert('Top 8 updated!');
-    } catch (e) {
-      console.error('Error saving Top 8', e);
-      alert('Failed to save Top 8');
+    const held = readHeld(viewer, owner);
+    if (held) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      show(held.pubkeys, run);
+      setLoaded(held.id ? { id: held.id } : null); // replaced by the relays' answer; a save re-reads anyway
+      setStatus('cached');
+    } else {
+      setPubkeys([]);
+      setTop8([]);
+      setLoaded(undefined);
+      setStatus('loading');
     }
-  };
 
-  return { top8, loading, saveTop8 };
+    const timer = setTimeout(() => {
+      if (runRef.current === run && !answered && !held) setStatus('timedOut');
+    }, TOP8_WAIT_MS);
+
+    // No race against a timer here: a slow relay's answer still lands (it used to be dropped and the list shown
+    // as empty, and saving that published an empty Top 8).
+    ndk
+      .fetchEvent({ kinds: [TOP8_KIND as NDKKind], authors: [owner], '#d': [TOP8_D] })
+      .then((event: NDKEvent | null) => {
+        if (runRef.current !== run) return;
+        answered = true;
+        if (event) {
+          const list = top8People(event.tags);
+          show(list, run);
+          setLoaded({ id: event.id });
+          keepHeld(viewer, owner, list, event.id);
+        } else if (!held) {
+          // "None" from NDK may also be relays that never answered; a save re-reads and refuses then.
+          show([], run);
+          setLoaded(null);
+        }
+        setStatus('loaded');
+      })
+      .catch((e) => {
+        console.error('Error fetching Top 8', e);
+        if (runRef.current === run && !held) setStatus('timedOut');
+      });
+
+    return () => clearTimeout(timer);
+  }, [ndk, pubkey, viewer, show]);
+
+  /**
+   * Saves `people` as the signed-in user's Top 8. `from` is the copy the edit was made on (the `loaded` it started
+   * from): when the relays hold another one the save is refused and the hook shows theirs. Throws ListNotSaved
+   * (refused, nothing signed) or an Error.
+   */
+  const saveTop8 = useCallback(
+    async (people: string[], from: Loaded | undefined) => {
+      if (!ndk || !viewer) throw new Error('Not logged in.');
+      try {
+        const event = await saveOwnAddressable(ndk, {
+          kind: TOP8_KIND,
+          d: TOP8_D,
+          loaded: from,
+          build: (base) => ({ tags: top8Tags(base, people), content: base?.content ?? '' }),
+        });
+        // A page-load read still running must not put the old list back over the saved one.
+        const run = ++runRef.current;
+        show(people, run);
+        setLoaded({ id: event.id });
+        setStatus('loaded');
+        keepHeld(viewer, viewer, people, event.id);
+      } catch (e) {
+        const latest = (e as { latest?: ListEvent }).latest;
+        if (latest) {
+          const list = top8People(latest.tags);
+          show(list, ++runRef.current);
+          setLoaded({ id: latest.id });
+          setStatus('loaded');
+          keepHeld(viewer, viewer, list, latest.id);
+        }
+        throw e;
+      }
+    },
+    [ndk, viewer, show]
+  );
+
+  const loading = status === 'loading';
+  return { top8, pubkeys, loading, status, loaded, saveTop8 };
 };

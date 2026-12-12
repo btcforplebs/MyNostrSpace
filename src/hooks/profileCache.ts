@@ -1,6 +1,7 @@
 import type NDK from '@nostr-dev-kit/ndk';
 import {
   type NDKEvent,
+  type NDKUser,
   type NDKUserProfile,
   NDKSubscriptionCacheUsage,
   profileFromEvent,
@@ -225,4 +226,27 @@ export async function warmupCache(pubkeys: string[], ndk: NDK): Promise<number> 
   }
 
   return loadedCount;
+}
+
+/**
+ * An NDKUser carrying the cached profile. ndk.getUser makes a new object on every call, so a profile set on one
+ * (fetchProfileBatch) is never on the next: read it from this cache instead.
+ */
+export function userWithProfile(ndk: NDK, pubkey: string): NDKUser {
+  const user = ndk.getUser({ pubkey });
+  const profile = getProfile(pubkey);
+  if (profile) user.profile = profile;
+  return user;
+}
+
+/** A person's name to show: display name first (NIP-24), then name, then a short npub. */
+export function nameOf(user: { npub?: string; pubkey: string; profile?: NDKUserProfile | null }) {
+  const p = user.profile;
+  const n = (p?.displayName || p?.name || '').toString().trim();
+  if (n) return n;
+  try {
+    return `${user.npub!.slice(0, 12)}…`;
+  } catch {
+    return `${user.pubkey.slice(0, 8)}…`;
+  }
 }

@@ -173,6 +173,9 @@ const NAMES: Record<number, string> = {
   10000: 'mute list',
   10002: 'relay list',
   10050: 'DM relay list',
+  // Only written with one `d` each here: d=top8 and d=mynostrspace_v1 (utils/addressableWrite.ts).
+  30000: 'Top 8',
+  30001: 'extended profile details',
 };
 export const listName = (kind: number) => NAMES[kind] ?? `kind ${kind} list`;
 

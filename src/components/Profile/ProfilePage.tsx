@@ -2,6 +2,7 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { useProfile } from '../../hooks/useProfile';
 import { useTop8 } from '../../hooks/useTop8';
+import { nameOf } from '../../hooks/profileCache';
 import { CommentWall } from './CommentWall';
 import { useCustomLayout } from '../../hooks/useCustomLayout';
 import { useExtendedProfile } from '../../hooks/useExtendedProfile';
@@ -158,8 +159,9 @@ const ProfilePage = () => {
     );
   }
 
+  // NIP-24: display_name first, then name (the Display Name field used to seem to do nothing).
   const displayName =
-    profile?.name || profile?.displayName || (hexPubkey ? `${hexPubkey.slice(0, 8)}...` : 'User');
+    profile?.displayName || profile?.name || (hexPubkey ? `${hexPubkey.slice(0, 8)}...` : 'User');
   const displayAbout =
     profile?.about ||
     (profileLoading ? 'Loading info...' : 'Currently building my brand new NostrSpace page.');
@@ -192,6 +194,23 @@ const ProfilePage = () => {
       <div className="profile-header">
         <Navbar />
       </div>
+
+      {profile?.banner && (
+        <div className="profile-banner">
+          <img
+            src={profile.banner}
+            alt=""
+            onClick={() => openLightbox(profile.banner!)}
+            style={{
+              display: 'block',
+              width: '100%',
+              maxHeight: '220px',
+              objectFit: 'cover',
+              cursor: 'pointer',
+            }}
+          />
+        </div>
+      )}
 
       <div className="profile-body">
         {/* Left Column */}
@@ -450,8 +469,12 @@ const ProfilePage = () => {
                   <div className="blurb-content" style={{ padding: '10px' }}>
                     <h4>About me:</h4>
                     <RichTextRenderer content={displayAbout} />
-                    <h4>Who I'd like to meet:</h4>
-                    <RichTextRenderer content="Developers building on Nostr and people enjoying freedom." />
+                    {extendedProfile?.meet?.trim() && (
+                      <>
+                        <h4>Who I'd like to meet:</h4>
+                        <RichTextRenderer content={extendedProfile.meet} />
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -464,14 +487,12 @@ const ProfilePage = () => {
                       top8.map((friend) => (
                         <div key={friend.pubkey} className="friend-slot">
                           <Link to={`/p/${friend.npub || friend.pubkey}`}>
-                            <p className="friend-name">
-                              {friend.profile?.displayName || friend.profile?.name || 'Friend'}
-                            </p>
+                            <p className="friend-name">{nameOf(friend)}</p>
                             <div className="friend-pic-container">
                               {friend.profile?.image ? (
                                 <img
                                   src={friend.profile.image}
-                                  alt={friend.profile?.name || 'Friend'}
+                                  alt={nameOf(friend)}
                                   className="friend-pic"
                                   style={{
                                     width: '90px',

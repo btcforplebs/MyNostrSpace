@@ -1,8 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNostr } from '../../context/NostrContext';
 import { uploadToBlossom } from '../../services/blossom';
-import { NDKEvent, NDKKind, NDKSubscriptionCacheUsage } from '@nostr-dev-kit/ndk';
+import type { NDKEvent, NDKKind } from '@nostr-dev-kit/ndk';
 import { Navbar } from '../Shared/Navbar';
+import {
+  LAYOUT_D,
+  LAYOUT_KIND,
+  layoutRefusal,
+  layoutTags,
+  type Loaded,
+} from '../../utils/addressable';
+import { saveOwnAddressable } from '../../utils/addressableWrite';
+import type { ListEvent } from '../../utils/listSafety';
 
 const DEFAULT_CSS = `/* Custom Profile CSS */
 body {
@@ -229,32 +238,30 @@ export const LayoutEditor = () => {
   const [code, setCode] = useState(DEFAULT_CSS);
   const [status, setStatus] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  /** The saved design the editor was filled from: undefined until the relays answer (see utils/addressable.ts). */
+  const [loaded, setLoaded] = useState<Loaded | undefined>(undefined);
+  const runRef = useRef(0);
 
-  // Load the user's existing saved layout so Save doesn't blow it away with the
-  // default template. Kind 30078 is replaceable, so publishing overwrites it.
+  // Load the saved design before Save is allowed. Kind 30078 is replaceable: a save made on the default template
+  // before this answered used to publish it over the saved design. No timer race: a slow relay's answer still lands.
   useEffect(() => {
     if (!ndk || !user?.pubkey) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const event = await ndk.fetchEvent(
-          {
-            kinds: [30078 as number],
-            authors: [user.pubkey],
-            '#d': ['mynostrspace_layout'],
-          },
-          { cacheUsage: NDKSubscriptionCacheUsage.CACHE_FIRST }
-        );
-        if (!cancelled && event?.content && event.content.trim().length > 0) {
-          setCode(event.content);
-        }
-      } catch (e) {
+    const run = ++runRef.current;
+    setLoaded(undefined);
+    ndk
+      .fetchEvent({ kinds: [LAYOUT_KIND as NDKKind], authors: [user.pubkey], '#d': [LAYOUT_D] })
+      .then((event: NDKEvent | null) => {
+        if (runRef.current !== run) return;
+        if (event?.content?.trim()) setCode(event.content);
+        // "None" from NDK may also be relays that never answered; the save re-reads and refuses then.
+        setLoaded(event ? { id: event.id } : null);
+      })
+      .catch((e) => {
         console.error('Failed to load existing layout', e);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+        if (runRef.current === run)
+          setStatus('Your saved design could not be loaded. Reload to try again.');
+      });
   }, [ndk, user?.pubkey]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -293,34 +300,38 @@ export const LayoutEditor = () => {
       login();
       return;
     }
+    const blank = layoutRefusal(code);
+    if (blank) {
+      setStatus(blank.text);
+      return;
+    }
+    setSaving(true);
     setStatus('Saving layout...');
-
     try {
-      // Publish Kind 30078 event with the CSS content directly for simplicity
-      // (Blossom plan mentioned storing URL, but storing CSS (Kind 30001 or 30078) is faster for edits)
-      // Let's stick to Kind 30078 'mynostrspace_layout'
-
-      // We can also upload the CSS file itself to Blossom + store URL (as per original plan)
-      // BUT, direct storage is much snappier for this editor.
-      // Let's provide BOTH: Upload CSS file to blossom (robust) OR direct.
-      // Direct text in an event is limited by relay size (64kb usually fine for CSS).
-      // Let's use direct text for MVP seamlessness.
-
-      const event = new NDKEvent(ndk);
-      event.kind = 30078 as NDKKind;
-      event.content = code;
-      event.tags = [
-        ['d', 'mynostrspace_layout'],
-        ['t', 'css'],
-        ['alt', 'MyNostrSpace Custom Layout'],
-        ['client', 'MyNostrSpace'],
-      ];
-
-      await event.publish();
+      // Re-reads the relays first and refuses when they hold a design other than the one loaded here, or never
+      // answered (utils/addressableWrite.ts). The CSS goes straight into the event (relays take ~64 KB).
+      const event = await saveOwnAddressable(ndk, {
+        kind: LAYOUT_KIND,
+        d: LAYOUT_D,
+        loaded,
+        build: (base) => ({ tags: layoutTags(base), content: code }),
+      });
+      runRef.current++; // a page-load read still running must not put the old design back
+      setLoaded({ id: event.id });
       setStatus('Layout saved successfully! Go check your profile.');
     } catch (e: unknown) {
       console.error(e);
-      setStatus(`Error: ${e instanceof Error ? e.message : String(e)}`);
+      const { latest, code: why } = e as { latest?: ListEvent; code?: string };
+      // Only when the relays hold another design: then theirs is shown (the message says so). A relay that
+      // didn't answer keeps the edit in the box for a retry.
+      if (latest && (why === 'changed' || why === 'notLoaded')) {
+        runRef.current++;
+        if (latest.content.trim()) setCode(latest.content);
+        setLoaded({ id: latest.id });
+      }
+      setStatus(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -387,8 +398,13 @@ export const LayoutEditor = () => {
         />
 
         <div className="actions">
-          <button onClick={handleSave} className="save-btn">
-            Save Layout
+          <button
+            onClick={handleSave}
+            className="save-btn"
+            disabled={loaded === undefined || saving}
+            title={loaded === undefined ? 'Loading your saved design…' : undefined}
+          >
+            {loaded === undefined ? 'Loading your design…' : saving ? 'Saving…' : 'Save Layout'}
           </button>
           <span className="status-msg">{status}</span>
         </div>

@@ -10,10 +10,14 @@ import type { ListEvent } from '../src/utils/listSafety.ts';
 import {
   EXTENDED_D,
   EXTENDED_KIND,
+  LAYOUT_D,
+  LAYOUT_KIND,
   TOP8_D,
   TOP8_KIND,
   addressableRefusal,
   extendedContent,
+  layoutRefusal,
+  layoutTags,
   moveItem,
   sameData,
   top8People,
@@ -228,4 +232,78 @@ test('name search: display name and name, starts-with first', () => {
   assert.deepEqual(got, ['alice', 'malia', 'dave']);
   assert.equal(nameScore({ displayName: 'Carol' }, 'car'), 3);
   assert.equal(nameScore(undefined, 'x'), 0);
+});
+
+// Customize Design (kind 30078 d=mynostrspace_layout): the same late-load case. A save before the saved design
+// loaded must be refused, never publish the default template or an empty design over it.
+const layout = sign(
+  LAYOUT_KIND,
+  [
+    ['d', LAYOUT_D],
+    ['t', 'css'],
+    ['client', 'MyNostrSpace'],
+  ],
+  AT - 100,
+  'body { background: black; }'
+);
+
+test('page design never loaded: save refused, the saved CSS is the base', async () => {
+  const ask = net({
+    'wss://lookup': { events: [relayList] },
+    'wss://a': { events: [layout, otherList] },
+    'wss://b': { events: [layout] },
+  });
+  const { read } = await readOwnList(ME, LAYOUT_KIND, { ask, lookup, at: AT, d: LAYOUT_D });
+  assert.equal(read.base?.id, layout.id);
+  assert.equal(addressableRefusal(LAYOUT_KIND, read, undefined)?.code, 'notLoaded');
+  assert.match(addressableRefusal(LAYOUT_KIND, read, undefined)!.text, /page design/);
+  // NDK answered "none" (timed out) but the relays hold one.
+  assert.equal(addressableRefusal(LAYOUT_KIND, read, null)?.code, 'notLoaded');
+  assert.equal(addressableRefusal(LAYOUT_KIND, read, { id: layout.id }), null);
+});
+
+test('page design: relays down refused, first save needs every own relay', async () => {
+  let { read } = await readOwnList(ME, LAYOUT_KIND, {
+    ask: net({ 'wss://lookup': { events: [relayList] } }),
+    lookup,
+    at: AT,
+    d: LAYOUT_D,
+  });
+  assert.equal(addressableRefusal(LAYOUT_KIND, read, { id: layout.id })?.code, 'noAnswer');
+  ({ read } = await readOwnList(ME, LAYOUT_KIND, {
+    ask: net({
+      'wss://lookup': { events: [relayList] },
+      'wss://a': {},
+      'wss://b': { mode: 'slow' },
+    }),
+    lookup,
+    at: AT,
+    d: LAYOUT_D,
+  }));
+  assert.ok(addressableRefusal(LAYOUT_KIND, read, null));
+});
+
+test('page design: blank CSS is never published; tags keep extras, one of each own tag', () => {
+  assert.equal(layoutRefusal('  \n\t')?.code, 'empty');
+  assert.equal(layoutRefusal('')?.code, 'empty');
+  assert.equal(layoutRefusal('body{}'), null);
+  const base = sign(
+    LAYOUT_KIND,
+    [
+      ['d', LAYOUT_D],
+      ['t', 'css'],
+      ['alt', 'old'],
+      ['client', 'X'],
+      ['theme', 'emo'],
+    ],
+    AT
+  );
+  assert.deepEqual(layoutTags(base), [
+    ['d', LAYOUT_D],
+    ['theme', 'emo'],
+    ['t', 'css'],
+    ['alt', 'MyNostrSpace Custom Layout'],
+    ['client', 'MyNostrSpace'],
+  ]);
+  assert.deepEqual(layoutTags(undefined)[0], ['d', LAYOUT_D]);
 });

@@ -1,13 +1,22 @@
 // The save rule for the account's own addressable events that a page edits as a whole: the Top 8 (kind 30000
-// d=top8) and the extended profile details (kind 30001 d=mynostrspace_v1). A save replaces the whole event, so it
+// d=top8), the extended profile details (kind 30001 d=mynostrspace_v1) and the page design CSS (kind 30078
+// d=mynostrspace_layout, Customize Design). A save replaces the whole event, so it
 // may only be built on the copy the page loaded, and only when that is still the newest copy on the relays (the
 // same read rule as kind 0 and the lists, listSafety.ts readRefusal). Pure functions only (tested with node --test).
-import { readRefusal, type ListEvent, type ListRead, type Refusal } from './listSafety.ts';
+import {
+  listName,
+  readRefusal,
+  type ListEvent,
+  type ListRead,
+  type Refusal,
+} from './listSafety.ts';
 
 export const TOP8_KIND = 30000;
 export const TOP8_D = 'top8';
 export const EXTENDED_KIND = 30001;
 export const EXTENDED_D = 'mynostrspace_v1';
+export const LAYOUT_KIND = 30078;
+export const LAYOUT_D = 'mynostrspace_layout';
 
 /** The copy a page loaded: an event id, or null when the page loaded "you have none". */
 export type Loaded = Pick<ListEvent, 'id'> | null;
@@ -21,7 +30,7 @@ export function addressableRefusal(
   read: ListRead,
   loaded: Loaded | undefined
 ): Refusal | null {
-  const name = kind === TOP8_KIND ? 'Top 8' : 'extended profile details';
+  const name = listName(kind);
   if (loaded === undefined)
     return {
       code: 'notLoaded',
@@ -107,4 +116,26 @@ export function sameData(a: unknown, b: unknown): boolean {
   return ka.every((k) =>
     sameData((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])
   );
+}
+
+/** Why this page design may not be saved, or null: blank CSS is never published (it would wipe the saved one). */
+export function layoutRefusal(css: string): Refusal | null {
+  if (css.trim()) return null;
+  return {
+    code: 'empty',
+    text: 'Your page design is empty, so saving would have wiped your saved one. Nothing was changed. Pick a theme (Classic MySpace is the default) instead.',
+  };
+}
+
+/** The new page design's tags: the base's other tags kept, then one each of d, t=css, alt and client. */
+export function layoutTags(base: Pick<ListEvent, 'tags'> | undefined): string[][] {
+  const mine = new Set(['d', 't', 'alt', 'client']);
+  const kept = (base?.tags ?? []).filter((t) => !mine.has(t[0]));
+  return [
+    ['d', LAYOUT_D],
+    ...kept.map((t) => [...t]),
+    ['t', 'css'],
+    ['alt', 'MyNostrSpace Custom Layout'],
+    ['client', 'MyNostrSpace'],
+  ];
 }

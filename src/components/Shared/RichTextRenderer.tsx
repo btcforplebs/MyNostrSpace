@@ -6,7 +6,7 @@ import { useLightbox } from '../../context/LightboxContext';
 import { useProfile } from '../../hooks/useProfile';
 import { addressFromNaddr, addressPath } from '../../lib/content/addressLink';
 import { fencedLines, markdownImageParts } from '../../lib/content/markdownImages';
-import { attachedMedia, linkKind } from '../../lib/content/noteMedia';
+import { attachedMedia, hasHiddenWord, linkKind } from '../../lib/content/noteMedia';
 
 // A quoted song (kind 36787/31337 naddr) is a playable card, loaded only when a note has one.
 const SongCard = lazy(() => import('../Music/SongCard'));
@@ -265,8 +265,6 @@ interface RichTextRendererProps {
   markdownImages?: boolean;
 }
 
-const BLOCKED_KEYWORDS = ['xxx', 'porn'];
-
 export const RichTextRenderer: React.FC<RichTextRendererProps> = React.memo(
   ({ content, style, className, depth = 0, markdownImages = false }) => {
     const { openLightbox } = useLightbox();
@@ -285,10 +283,7 @@ export const RichTextRenderer: React.FC<RichTextRendererProps> = React.memo(
 
     const renderWords = (text: string) =>
       text.split(' ').map((word, wordIndex) => {
-        const lowerWord = word.toLowerCase();
-        const isBlocked = BLOCKED_KEYWORDS.some((keyword) => lowerWord.includes(keyword));
-
-        if (isBlocked) {
+        if (hasHiddenWord(word)) {
           return null;
         }
 
@@ -419,8 +414,7 @@ export const RichTextRenderer: React.FC<RichTextRendererProps> = React.memo(
         if (part.type === 'text')
           return <React.Fragment key={i}>{renderWords(part.text)}</React.Fragment>;
         const { src, alt, href } = part;
-        const named = `${src} ${alt} ${href ?? ''}`.toLowerCase();
-        if (BLOCKED_KEYWORDS.some((keyword) => named.includes(keyword))) return null;
+        if (hasHiddenWord(`${src} ${alt} ${href ?? ''}`)) return null;
         return (
           <div key={i} style={mediaBlock}>
             {href ? (

@@ -78,3 +78,32 @@ test('only https attachments, and none from a post marked sensitive', () => {
   assert.deepEqual(urls({ content: '', tags: [pic, ['t', 'NSFW']] }).images, []);
   assert.deepEqual(urls({ content: '', tags: [['imeta'], ['t']] }).images, []);
 });
+
+test('the hidden words apply to an attachment, in its address and its description', () => {
+  const hidden = 'https://cdn.pornhub.test/abc';
+  for (const content of ['', hidden])
+    assert.deepEqual(
+      urls({
+        content,
+        tags: [
+          ['imeta', `url ${hidden}`, 'm image/jpeg'],
+          ['imeta', `url ${PIC}`, 'm image/jpeg', 'alt XXX pics'],
+          ['imeta', 'url https://x.example/porn.mp4', 'm video/mp4'],
+        ],
+      }),
+      { images: [], videos: [] }
+    );
+});
+
+test("a repost's malformed tags never throw, and don't hide the good ones", () => {
+  const tags = [
+    ['imeta', 7, { toString: 1 }],
+    ['imeta', null, 'm image/png'],
+    ['t', { toString: 1 }],
+    ['t', 5],
+    ['imeta', `url ${PIC}`, 'm image/jpeg'],
+  ] as unknown as string[][];
+  assert.deepEqual(urls({ content: '', tags }).images, [PIC]);
+  const warned = [...tags, ['content-warning', 1]] as unknown as string[][];
+  assert.deepEqual(urls({ content: '', tags: warned }).images, []);
+});

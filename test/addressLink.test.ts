@@ -1,10 +1,12 @@
 // nostr:naddr links open the post they name (src/lib/content/addressLink.ts, src/lib/requests/findEvent.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import NDK from '@nostr-dev-kit/ndk';
 import { naddrEncode, npubEncode } from 'nostr-tools/nip19';
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure';
-import { addressFromNaddr, addressPath } from '../src/lib/content/addressLink.ts';
+import { addressFromNaddr, addressPath, pathSegment } from '../src/lib/content/addressLink.ts';
 import { findAddress } from '../src/lib/requests/findEvent.ts';
 import { routeFor } from '../seo.js';
 import { fakeRelay } from './support/fakeRelay.ts';
@@ -39,6 +41,20 @@ test('the server knows every one of those pages (none is a 404)', () => {
     [30402, 'x'],
   ] as const)
     assert.notEqual(routeFor(pathOf(kind, d).path).type, 'notfound');
+});
+
+test('no identifier can throw: half a surrogate pair, or not text at all', () => {
+  assert.equal(pathSegment('\ud800'), '%EF%BF%BD');
+  assert.equal(pathSegment('a\udc00/b'), 'a%EF%BF%BD%2Fb');
+  assert.equal(pathSegment('🐝'), encodeURIComponent('🐝'));
+  for (const v of [undefined, null, 5, {}, { toString: 1 }]) assert.equal(pathSegment(v), '');
+  // FeedItem's article card draws a stranger's d tag: it must use the safe one.
+  const card = readFileSync(
+    join(import.meta.dirname, '../src/components/Shared/FeedItem.tsx'),
+    'utf8'
+  );
+  assert.match(card, /\/blog\/\$\{event\.pubkey\}\/\$\{pathSegment\(/);
+  assert.doesNotMatch(card, /encodeURIComponent/);
 });
 
 test('what is not an naddr is null', () => {

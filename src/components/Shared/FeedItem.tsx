@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import './FeedItem.css';
 import { NDKEvent } from '@nostr-dev-kit/ndk';
 import { nip19 } from 'nostr-tools';
+import { pathSegment } from '../../lib/content/addressLink';
 import { AttachedMedia, RichTextRenderer } from './RichTextRenderer';
 import { InteractionBar } from './InteractionBar';
 import { useNostr } from '../../context/NostrContext';
@@ -292,7 +293,7 @@ const FeedItemInner: React.FC<FeedItemProps> = ({ event, hideThreadButton = fals
                 {event.content.slice(0, 180)}...
               </div>
               <Link
-                to={`/blog/${event.pubkey}/${encodeURIComponent(event.tags.find((t) => t[0] === 'd')?.[1] ?? '')}`}
+                to={`/blog/${event.pubkey}/${pathSegment(event.tags.find((t) => t[0] === 'd')?.[1])}`}
                 className="myspace-button"
                 style={{
                   display: 'inline-block',

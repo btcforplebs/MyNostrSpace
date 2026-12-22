@@ -5,6 +5,13 @@ import { imetaMedia, isImage, isVideo, type Media } from '../paper/sections.ts';
 
 export type LinkKind = 'image' | 'video' | 'audio';
 
+/** Words that keep a link, picture or word out of a rendered note. */
+const HIDDEN_WORDS = ['xxx', 'porn'];
+export const hasHiddenWord = (text: string) => {
+  const lower = text.toLowerCase();
+  return HIDDEN_WORDS.some((w) => lower.includes(w));
+};
+
 /** What a bare http(s) link is drawn as, from its extension; null for an ordinary link. */
 export function linkKind(url: string): LinkKind | null {
   if (!/^https?:\/\/\S+$/.test(url)) return null;
@@ -16,19 +23,24 @@ export function linkKind(url: string): LinkKind | null {
 
 /**
  * The imeta pictures and videos (NIP-92, NIP-68) a note's text doesn't already show: a kind 20 picture's text is only
- * its caption. https only, each URL once. A post marked sensitive keeps its attachments out, as on the photo pages.
+ * its caption. https only, each URL once. A post marked sensitive keeps its attachments out, as on the photo pages,
+ * and the text's hidden words apply to an attachment's address and description too.
  */
 export function attachedMedia(ev: { content: string; tags: string[][] }) {
   const none: { images: Media[]; videos: Media[] } = { images: [], videos: [] };
-  if (!ev.tags.some((t) => t[0] === 'imeta')) return none;
+  // A repost's embedded JSON is only hash- and signature-checked: a tag can hold anything, so only text ones are read.
+  const tags = ev.tags.filter((t) => Array.isArray(t) && t.every((v) => typeof v === 'string'));
+  if (!tags.some((t) => t[0] === 'imeta')) return none;
   const sensitive = ev.tags.some(
     (t) =>
-      t[0] === 'content-warning' ||
-      (t[0] === 't' && BLOCKED_TAGS.includes((t[1] ?? '').toLowerCase()))
+      t?.[0] === 'content-warning' ||
+      (t?.[0] === 't' && typeof t[1] === 'string' && BLOCKED_TAGS.includes(t[1].toLowerCase()))
   );
   if (sensitive) return none;
   // The renderer splits text on spaces and line breaks; a link counts as shown only when it draws it as media.
   const seen = new Set(ev.content.split(/[ \n]/).filter((w) => linkKind(w)));
-  const fresh = imetaMedia(ev.tags).filter((m) => !seen.has(m.url) && !!seen.add(m.url));
+  const fresh = imetaMedia(tags).filter(
+    (m) => !hasHiddenWord(`${m.url} ${m.alt ?? ''}`) && !seen.has(m.url) && !!seen.add(m.url)
+  );
   return { images: fresh.filter(isImage), videos: fresh.filter(isVideo) };
 }

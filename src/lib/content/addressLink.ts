@@ -20,10 +20,23 @@ export function addressFromNaddr(naddr: string | undefined): Address | null {
   }
 }
 
+/** A stranger's identifier as one path segment. Never throws: encodeURIComponent does on half a surrogate pair, which
+ *  a repost's embedded JSON can carry, so that becomes U+FFFD. Anything but a string is ''. */
+export function pathSegment(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  try {
+    return encodeURIComponent(raw);
+  } catch {
+    return encodeURIComponent(
+      Array.from(raw, (c) => (/^[\ud800-\udfff]$/.test(c) ? '\ufffd' : c)).join('')
+    );
+  }
+}
+
 /** The post's own page: an article's blog page, a stream's live page, and for any other kind its thread page. */
 export function addressPath(a: Address, naddr: string): string {
   const page = a.kind === 30023 ? 'blog' : a.kind === 30311 ? 'live' : null;
   // An empty identifier, or one of only dots, can't be a path segment: the thread page takes the naddr as it is.
   if (!page || /^\.*$/.test(a.identifier)) return `/thread/${naddr}`;
-  return `/${page}/${a.pubkey}/${encodeURIComponent(a.identifier)}`;
+  return `/${page}/${a.pubkey}/${pathSegment(a.identifier)}`;
 }

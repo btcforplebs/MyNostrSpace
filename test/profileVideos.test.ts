@@ -44,6 +44,9 @@ test('hidden words and sensitive posts give no video, as in the note cards', () 
   const post = (tags: string[][], text = link) => profileVideos({ kind: 1, content: text, tags });
   assert.equal(post([]).length, 1);
   assert.equal(post([['content-warning', 'nsfw']], `nsfw ${link}`).length, 0);
+  assert.equal(post([], `nsfw ${link}`).length, 0);
+  assert.equal(post([], `My OnlyFans ${link}`).length, 0);
+  assert.equal(post([], `a class in glass ${link}`).length, 1);
   assert.equal(post([['t', 'NSFW']]).length, 0);
   assert.equal(post([], `Porn ${link}`).length, 0);
   const file = (...more: string[][]) =>

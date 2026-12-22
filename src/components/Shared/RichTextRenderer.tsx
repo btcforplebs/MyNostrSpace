@@ -4,6 +4,9 @@ import { Link } from 'react-router-dom';
 import { EmbeddedNote } from './EmbeddedNote';
 import { useLightbox } from '../../context/LightboxContext';
 import { useProfile } from '../../hooks/useProfile';
+import { addressFromNaddr, addressPath } from '../../lib/content/addressLink';
+import { fencedLines, markdownImageParts } from '../../lib/content/markdownImages';
+import { attachedMedia, linkKind } from '../../lib/content/noteMedia';
 
 // A quoted song (kind 36787/31337 naddr) is a playable card, loaded only when a note has one.
 const SongCard = lazy(() => import('../Music/SongCard'));
@@ -29,7 +32,7 @@ const InternalMention: React.FC<{ pubkey: string; originalText: string }> = Reac
 
 // Lazy-loaded image component with loading="lazy" (native browser support)
 // This is more reliable across browsers including Safari
-const LazyImage: React.FC<{ src: string; alt: string; onClick: () => void }> = React.memo(
+const LazyImage: React.FC<{ src: string; alt: string; onClick?: () => void }> = React.memo(
   ({ src, alt, onClick }) => {
     const [isInView, setIsInView] = React.useState(false);
     const imgRef = useRef<HTMLImageElement>(null);
@@ -198,17 +201,74 @@ const LazyYouTube: React.FC<{ videoId: string; style?: React.CSSProperties }> = 
   }
 );
 
+// A linked .mp3. Nothing is fetched until play is pressed; a file that won't play becomes the plain link again.
+const AudioLink: React.FC<{ src: string }> = React.memo(({ src }) => {
+  const [failed, setFailed] = React.useState(false);
+  if (failed)
+    return (
+      <a href={src} target="_blank" rel="noopener noreferrer" style={{ wordBreak: 'break-all' }}>
+        {src}
+      </a>
+    );
+  return (
+    <audio
+      src={src}
+      controls
+      preload="none"
+      aria-label="Audio"
+      // A quoted note opens its thread on click; the player's buttons shouldn't.
+      onClick={(e) => e.stopPropagation()}
+      onError={() => setFailed(true)}
+      style={{ display: 'block', width: '100%', maxWidth: '400px' }}
+    />
+  );
+});
+
+const mediaBlock: React.CSSProperties = {
+  marginTop: '5px',
+  marginBottom: '5px',
+  display: 'block',
+};
+
+/** The pictures and videos a note carries only as imeta tags (a kind 20 picture's text is just its caption). */
+export const AttachedMedia: React.FC<{ event: { content: string; tags: string[][] } }> = React.memo(
+  ({ event }) => {
+    const { openLightbox } = useLightbox();
+    const { images, videos } = React.useMemo(() => attachedMedia(event), [event]);
+    return (
+      <>
+        {images.map((m) => (
+          <div key={m.url} style={mediaBlock}>
+            <LazyImage
+              src={m.url}
+              alt={m.alt || 'Embedded content'}
+              onClick={() => openLightbox(m.url)}
+            />
+          </div>
+        ))}
+        {videos.map((m) => (
+          <div key={m.url} style={mediaBlock}>
+            <LazyVideo src={m.url} />
+          </div>
+        ))}
+      </>
+    );
+  }
+);
+
 interface RichTextRendererProps {
   content: string;
   style?: React.CSSProperties;
   className?: string;
   depth?: number;
+  /** Draw markdown images, ![alt](url): blog bodies only, a note's text is not markdown. */
+  markdownImages?: boolean;
 }
 
 const BLOCKED_KEYWORDS = ['xxx', 'porn'];
 
 export const RichTextRenderer: React.FC<RichTextRendererProps> = React.memo(
-  ({ content, style, className, depth = 0 }) => {
+  ({ content, style, className, depth = 0, markdownImages = false }) => {
     const { openLightbox } = useLightbox();
     if (!content) return null;
 
@@ -223,6 +283,158 @@ export const RichTextRenderer: React.FC<RichTextRendererProps> = React.memo(
 
     const lines = content.split('\n');
 
+    const renderWords = (text: string) =>
+      text.split(' ').map((word, wordIndex) => {
+        const lowerWord = word.toLowerCase();
+        const isBlocked = BLOCKED_KEYWORDS.some((keyword) => lowerWord.includes(keyword));
+
+        if (isBlocked) {
+          return null;
+        }
+
+        // URL Handling
+        const isUrl = word.match(/^https?:\/\/[^\s]+$/);
+        if (isUrl) {
+          const url = word;
+          const lowerUrl = url.toLowerCase();
+          const kind = linkKind(url);
+
+          // Image
+          if (kind === 'image') {
+            return (
+              <div key={wordIndex} style={mediaBlock}>
+                <LazyImage src={url} alt="Embedded content" onClick={() => openLightbox(url)} />
+              </div>
+            );
+          }
+
+          // Video
+          if (kind === 'video') {
+            return (
+              <div key={wordIndex} style={mediaBlock}>
+                <LazyVideo src={url} />
+              </div>
+            );
+          }
+
+          // Audio
+          if (kind === 'audio') {
+            return (
+              <div key={wordIndex} style={mediaBlock}>
+                <AudioLink src={url} />
+              </div>
+            );
+          }
+
+          // YouTube
+          if (lowerUrl.includes('youtube.com/watch') || lowerUrl.includes('youtu.be/')) {
+            let videoId = null;
+            if (url.includes('v=')) {
+              videoId = url.split('v=')[1]?.split('&')[0];
+            } else if (url.includes('youtu.be/')) {
+              videoId = url.split('youtu.be/')[1]?.split('?')[0];
+            }
+
+            if (videoId) {
+              return (
+                <LazyYouTube
+                  key={wordIndex}
+                  videoId={videoId}
+                  style={{ marginTop: '5px', marginBottom: '5px', display: 'block' }}
+                />
+              );
+            }
+          }
+
+          return (
+            <span key={wordIndex}>
+              <a
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ wordBreak: 'break-all' }}
+              >
+                {url}
+              </a>{' '}
+            </span>
+          );
+        }
+
+        // Nostr Entity Handling
+        const isNostrMatch = word.match(
+          /^nostr:((npub1|nprofile1|note1|nevent1|naddr1)[a-z0-9]+)$/i
+        );
+        if (isNostrMatch) {
+          const entity = isNostrMatch[1];
+          try {
+            const decoded = nip19.decode(entity);
+            const type = decoded.type;
+            const data = decoded.data;
+
+            if (type === 'npub' || type === 'nprofile') {
+              const pubkey =
+                type === 'npub' ? (data as string) : (data as { pubkey: string }).pubkey;
+              if (!pubkey) return <span key={wordIndex}>{word} </span>;
+              return <InternalMention key={wordIndex} pubkey={pubkey} originalText={word} />;
+            }
+
+            if (type === 'note' || type === 'nevent') {
+              const id = type === 'note' ? (data as string) : (data as { id: string }).id;
+              if (!id) return <span key={wordIndex}>{word} </span>;
+              return <EmbeddedNote key={wordIndex} id={id} depth={depth + 1} />;
+            }
+
+            if (type === 'naddr') {
+              const d = addressFromNaddr(entity);
+              if (!d) return <span key={wordIndex}>{word} </span>;
+              if (d.kind === 36787 || d.kind === 31337)
+                return (
+                  <Suspense key={wordIndex} fallback={null}>
+                    <SongCard naddr={entity} />
+                  </Suspense>
+                );
+              return (
+                <Link
+                  key={wordIndex}
+                  to={addressPath(d, entity.toLowerCase())}
+                  state={{ relays: d.relays }}
+                  style={{ color: '#003399', fontWeight: 'bold' }}
+                >
+                  {word.slice(0, 20)}...
+                </Link>
+              );
+            }
+          } catch (e) {
+            console.warn('Failed to decode nostr entity', word, e);
+          }
+        }
+
+        return <span key={wordIndex}>{word} </span>;
+      });
+
+    const fenced = markdownImages ? fencedLines(lines) : [];
+    const renderLine = (line: string, lineIndex: number) => {
+      if (!markdownImages || fenced[lineIndex]) return renderWords(line);
+      return markdownImageParts(line).map((part, i) => {
+        if (part.type === 'text')
+          return <React.Fragment key={i}>{renderWords(part.text)}</React.Fragment>;
+        const { src, alt, href } = part;
+        const named = `${src} ${alt} ${href ?? ''}`.toLowerCase();
+        if (BLOCKED_KEYWORDS.some((keyword) => named.includes(keyword))) return null;
+        return (
+          <div key={i} style={mediaBlock}>
+            {href ? (
+              <a href={href} target="_blank" rel="noopener noreferrer">
+                <LazyImage src={src} alt={alt} />
+              </a>
+            ) : (
+              <LazyImage src={src} alt={alt} onClick={() => openLightbox(src)} />
+            )}
+          </div>
+        );
+      });
+    };
+
     return (
       <div style={style} className={className}>
         {lines.map((line, lineIndex) => (
@@ -235,135 +447,7 @@ export const RichTextRenderer: React.FC<RichTextRendererProps> = React.memo(
               wordBreak: 'break-word',
             }}
           >
-            {line.split(' ').map((word, wordIndex) => {
-              const lowerWord = word.toLowerCase();
-              const isBlocked = BLOCKED_KEYWORDS.some((keyword) => lowerWord.includes(keyword));
-
-              if (isBlocked) {
-                return null;
-              }
-
-              // URL Handling
-              const isUrl = word.match(/^https?:\/\/[^\s]+$/);
-              if (isUrl) {
-                const url = word;
-                const lowerUrl = url.toLowerCase();
-
-                // Image
-                if (lowerUrl.match(/\.(jpg|jpeg|png|gif|webp)(\?.*)?$/)) {
-                  return (
-                    <div
-                      key={wordIndex}
-                      style={{ marginTop: '5px', marginBottom: '5px', display: 'block' }}
-                    >
-                      <LazyImage
-                        src={url}
-                        alt="Embedded content"
-                        onClick={() => openLightbox(url)}
-                      />
-                    </div>
-                  );
-                }
-
-                // Video
-                if (lowerUrl.match(/\.(mp4|mov|webm)(\?.*)?$/)) {
-                  return (
-                    <div
-                      key={wordIndex}
-                      style={{ marginTop: '5px', marginBottom: '5px', display: 'block' }}
-                    >
-                      <LazyVideo src={url} />
-                    </div>
-                  );
-                }
-
-                // YouTube
-                if (lowerUrl.includes('youtube.com/watch') || lowerUrl.includes('youtu.be/')) {
-                  let videoId = null;
-                  if (url.includes('v=')) {
-                    videoId = url.split('v=')[1]?.split('&')[0];
-                  } else if (url.includes('youtu.be/')) {
-                    videoId = url.split('youtu.be/')[1]?.split('?')[0];
-                  }
-
-                  if (videoId) {
-                    return (
-                      <LazyYouTube
-                        key={wordIndex}
-                        videoId={videoId}
-                        style={{ marginTop: '5px', marginBottom: '5px', display: 'block' }}
-                      />
-                    );
-                  }
-                }
-
-                return (
-                  <span key={wordIndex}>
-                    <a
-                      href={url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{ wordBreak: 'break-all' }}
-                    >
-                      {url}
-                    </a>{' '}
-                  </span>
-                );
-              }
-
-              // Nostr Entity Handling
-              const isNostrMatch = word.match(
-                /^nostr:((npub1|nprofile1|note1|nevent1|naddr1)[a-z0-9]+)$/i
-              );
-              if (isNostrMatch) {
-                const entity = isNostrMatch[1];
-                try {
-                  const decoded = nip19.decode(entity);
-                  const type = decoded.type;
-                  const data = decoded.data;
-
-                  if (type === 'npub' || type === 'nprofile') {
-                    const pubkey =
-                      type === 'npub' ? (data as string) : (data as { pubkey: string }).pubkey;
-                    if (!pubkey) return <span key={wordIndex}>{word} </span>;
-                    return <InternalMention key={wordIndex} pubkey={pubkey} originalText={word} />;
-                  }
-
-                  if (type === 'note' || type === 'nevent') {
-                    const id = type === 'note' ? (data as string) : (data as { id: string }).id;
-                    if (!id) return <span key={wordIndex}>{word} </span>;
-                    return <EmbeddedNote key={wordIndex} id={id} depth={depth + 1} />;
-                  }
-
-                  if (type === 'naddr') {
-                    const d = data as { kind: number; pubkey: string; identifier: string };
-                    if (d.kind === 36787 || d.kind === 31337)
-                      return (
-                        <Suspense key={wordIndex} fallback={null}>
-                          <SongCard naddr={entity} />
-                        </Suspense>
-                      );
-                    let link = `/p/${d.pubkey}`;
-                    if (d.kind === 30023) link = `/blog/${d.pubkey}/${d.identifier}`;
-                    else if (d.kind === 30311) link = `/live/${d.pubkey}/${d.identifier}`;
-
-                    return (
-                      <Link
-                        key={wordIndex}
-                        to={link}
-                        style={{ color: '#003399', fontWeight: 'bold' }}
-                      >
-                        {word.slice(0, 20)}...
-                      </Link>
-                    );
-                  }
-                } catch (e) {
-                  console.warn('Failed to decode nostr entity', word, e);
-                }
-              }
-
-              return <span key={wordIndex}>{word} </span>;
-            })}
+            {renderLine(line, lineIndex)}
           </div>
         ))}
       </div>

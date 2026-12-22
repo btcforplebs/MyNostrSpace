@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import './FeedItem.css';
 import { NDKEvent } from '@nostr-dev-kit/ndk';
 import { nip19 } from 'nostr-tools';
-import { RichTextRenderer } from './RichTextRenderer';
+import { AttachedMedia, RichTextRenderer } from './RichTextRenderer';
 import { InteractionBar } from './InteractionBar';
 import { useNostr } from '../../context/NostrContext';
 import { uploadToBlossom } from '../../services/blossom';
@@ -292,7 +292,7 @@ const FeedItemInner: React.FC<FeedItemProps> = ({ event, hideThreadButton = fals
                 {event.content.slice(0, 180)}...
               </div>
               <Link
-                to={`/blog/${event.pubkey}/${event.tags.find((t) => t[0] === 'd')?.[1]}`}
+                to={`/blog/${event.pubkey}/${encodeURIComponent(event.tags.find((t) => t[0] === 'd')?.[1] ?? '')}`}
                 className="myspace-button"
                 style={{
                   display: 'inline-block',
@@ -305,7 +305,10 @@ const FeedItemInner: React.FC<FeedItemProps> = ({ event, hideThreadButton = fals
               </Link>
             </div>
           ) : (
-            <RichTextRenderer content={displayContent} />
+            <>
+              <RichTextRenderer content={displayContent} />
+              <AttachedMedia event={event} />
+            </>
           )}
         </div>
         <div className="feed-meta">

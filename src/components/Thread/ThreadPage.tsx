@@ -2,16 +2,16 @@ import { useEffect, useState, useCallback, useRef, memo, useLayoutEffect } from 
 import { saveSnapshot, snapKey, snapshotEvents } from '../../lib/requests/snapshotNdk';
 import { useParams, Link } from 'react-router-dom';
 import { useNostr } from '../../context/NostrContext';
-import type NDK from '@nostr-dev-kit/ndk';
 import {
   NDKEvent,
   type NDKFilter,
   type NDKSubscription,
   NDKSubscriptionCacheUsage,
-  NDKRelaySet,
-  getRelayListForUser,
+  type NDKRelaySet,
 } from '@nostr-dev-kit/ndk';
 import { nip19 } from 'nostr-tools';
+import { addressFromNaddr } from '../../lib/content/addressLink';
+import { findAddress, firstFound, relayListFor, relaySetFrom } from '../../lib/requests/findEvent';
 import { Navbar } from '../Shared/Navbar';
 import { FeedItem } from '../Shared/FeedItem';
 import { isBlockedUser } from '../../utils/blockedUsers';
@@ -50,46 +50,6 @@ const getThreadPointers = (event: NDKEvent) => {
 };
 
 const isHex64 = (s?: string): s is string => !!s && /^[0-9a-f]{64}$/.test(s);
-
-const relaySetFrom = (urls: string[], ndk: NDK): NDKRelaySet | null => {
-  const valid = urls.filter((u) => /^wss?:\/\//.test(u));
-  if (valid.length === 0) return null;
-  try {
-    return NDKRelaySet.fromRelayUrls(valid, ndk);
-  } catch {
-    return null;
-  }
-};
-
-// The author's NIP-65 relay list (outbox model), bounded so a slow lookup
-// never stalls the page.
-const relayListFor = async (ndk: NDK, pubkey: string) => {
-  try {
-    return await Promise.race([
-      getRelayListForUser(pubkey, ndk),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
-    ]);
-  } catch {
-    return null;
-  }
-};
-
-// Resolves with the first non-null result, or null once every attempt missed.
-const firstFound = <T,>(attempts: Promise<T | null>[]): Promise<T | null> =>
-  new Promise((resolve) => {
-    let pending = attempts.length;
-    if (pending === 0) return resolve(null);
-    for (const attempt of attempts) {
-      attempt
-        .then((value) => {
-          if (value) resolve(value);
-        })
-        .catch(() => {})
-        .finally(() => {
-          if (--pending === 0) resolve(null);
-        });
-    }
-  });
 
 // Memoized thread item row to prevent unnecessary re-renders
 const ThreadItemRow = memo(
@@ -230,6 +190,10 @@ export const ThreadPage = () => {
       authorHint?: string
     ): Promise<NDKEvent | null> => {
       try {
+        // An addressable post (a listing, a video, ...) shared as an naddr.
+        const address = addressFromNaddr(id);
+        if (address) return await findAddress(ndk, address);
+
         let hexId = id;
         let relays = [...relayHints];
         let author = authorHint;

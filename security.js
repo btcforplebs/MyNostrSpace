@@ -6,6 +6,8 @@ const FRAMES = [
   'https://player.wavlake.com',
   'https://www.youtube.com',
   'https://www.youtube-nocookie.com',
+  'https://player.vimeo.com',
+  'https://streamable.com',
   'https://nostrnests.com',
   'https://flappy-nostrich.vercel.app',
   'https://www.wordswithzaps.top',

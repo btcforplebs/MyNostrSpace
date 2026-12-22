@@ -32,6 +32,17 @@ test('no inline or eval script; only WebAssembly compile is allowed', () => {
   assert.ok(!contentSecurityPolicy().includes(' ws:')); // plain ws: relays are blocked on https anyway
 });
 
+test('frames: Vimeo and Streamable players by exact host, no wildcards', () => {
+  const frames = contentSecurityPolicy()
+    .split('; ')
+    .find((d) => d.startsWith('frame-src'))!
+    .split(' ')
+    .slice(1);
+  assert.ok(frames.includes('https://player.vimeo.com'));
+  assert.ok(frames.includes('https://streamable.com'));
+  for (const f of frames) assert.match(f, /^('self'|https:\/\/[a-z0-9.-]+)$/, f);
+});
+
 test('cache rules: hashed assets immutable, HTML revalidated, other files an hour', () => {
   assert.equal(cacheControlFor('/assets/index-AbC123.js'), 'public, max-age=31536000, immutable');
   for (const p of ['/', '/index.html', '/p/npub1xyz', '/thread/abc'])

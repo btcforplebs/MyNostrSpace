@@ -83,8 +83,8 @@ const ANY_LINK = /^(https?:\/\/\S+|nostr:\S+)$/i;
 const IMAGE_EXT = /\.(jpg|jpeg|png|webp|gif)(\?|$)/i;
 const VIDEO_EXT = /\.(mp4|mov|webm|ogv)(\?|$)/i;
 
-const isImage = (m: Media) => (m.mime ? m.mime.startsWith('image/') : IMAGE_EXT.test(m.url));
-const isVideo = (m: Media) =>
+export const isImage = (m: Media) => (m.mime ? m.mime.startsWith('image/') : IMAGE_EXT.test(m.url));
+export const isVideo = (m: Media) =>
   !m.url.includes('.m3u8') && (m.mime ? m.mime.startsWith('video/') : VIDEO_EXT.test(m.url));
 
 /** The story's picture: an image tag, an imeta image, then an image link in the text. */

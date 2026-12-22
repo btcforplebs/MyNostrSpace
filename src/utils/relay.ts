@@ -37,15 +37,17 @@ export const APP_RELAYS = {
   MEDIA: config.media,
   DISCOVERY: config.discovery,
   MARKETPLACE: config.marketplace,
+  /** NIP-50 relays (people and notes), connected only when someone searches: not in ALL_INITIAL_RELAYS. */
   SEARCH: config.search,
   STREAMING: config.streaming,
   /** Index relays for kind 0/3/10002 lookups (NDK's outbox model). */
   OUTBOX: config.outbox,
   /** Reactions/zaps/reposts counts. */
   STATS: config.stats,
-  /** Follower count (kind 3 #p): one relay, so 50-100 KB kind 3s aren't downloaded from many. */
+  /** Counting followers from events (kind 3 #p) when no relay answers COUNT: the first of these that is up, one relay
+   *  only, so 50-100 KB kind 3s aren't downloaded from many. */
   FOLLOWER_COUNT: config.followerCount,
-  /** Relays asked NIP-45 COUNT for profile stats (damus + primal answered COUNT, measured 2026-11-28). */
+  /** Relays asked NIP-45 COUNT for profile stats (damus + primal measured 2026-11-28, ditto 2026-12-22). */
   COUNT: config.count,
   FILM: config.film,
   VIDEO_ROOMS: config.videoRooms,
@@ -63,7 +65,6 @@ export const ALL_INITIAL_RELAYS = filterRelays(
       ...APP_RELAYS.MEDIA,
       ...APP_RELAYS.DISCOVERY,
       ...APP_RELAYS.MARKETPLACE,
-      ...APP_RELAYS.SEARCH,
       ...APP_RELAYS.STREAMING,
     ])
   )

@@ -1,12 +1,11 @@
 {
-  "_comment": "The one relay config for the app and server.js. Add a relay here, never as a wss:// literal in a component. deadHosts: stopped answering (Nostr Vault's list; nos.lol and nostr.mom timed out, offchain.pub refused, measured 2026-11-28). budgets: per-host request caps (damus bans heavy addresses, Nostr Vault relay-budget.js).",
+  "_comment": "The one relay config for the app and server.js. Add a relay here, never as a wss:// literal in a component. deadHosts: stopped answering (Nostr Vault's list; nos.lol and nostr.mom timed out, offchain.pub refused, measured 2026-11-28; antiprimal.net has no DNS address, 2026-12-22). search: relays proven to answer NIP-50 for people and notes, asked together and only when someone searches (relay.ditto.pub stays out of the feeds: blockedHostParts). followerCount: tried in order, one at a time. budgets: per-host request caps (damus bans heavy addresses, Nostr Vault relay-budget.js).",
   "default": [
     "wss://relay.damus.io",
     "wss://relay.primal.net",
     "wss://relay.snort.social",
     "wss://purplepag.es",
-    "wss://relay.btcforplebs.com",
-    "wss://antiprimal.net"
+    "wss://relay.btcforplebs.com"
   ],
   "media": ["wss://relay.satellite.earth", "wss://nostr.wine", "wss://nostr-pub.wellorder.net"],
   "discovery": ["wss://relay.damus.io", "wss://relay.primal.net"],
@@ -16,13 +15,13 @@
     "wss://relay.nostr.net",
     "wss://nostr.wine"
   ],
-  "search": ["wss://antiprimal.net"],
+  "search": ["wss://relay.ditto.pub", "wss://relay.dreamith.to", "wss://search.nos.today"],
   "streaming": ["wss://relay.zap.stream", "wss://relay.damus.io", "wss://relay.primal.net"],
   "liveHint": "wss://relay.zap.stream",
   "outbox": ["wss://purplepag.es", "wss://index.hzrd149.com"],
-  "stats": ["wss://antiprimal.net", "wss://relay.damus.io", "wss://relay.primal.net"],
-  "followerCount": ["wss://antiprimal.net"],
-  "count": ["wss://relay.damus.io", "wss://relay.primal.net", "wss://antiprimal.net"],
+  "stats": ["wss://relay.damus.io", "wss://relay.primal.net"],
+  "followerCount": ["wss://relay.ditto.pub", "wss://relay.primal.net"],
+  "count": ["wss://relay.damus.io", "wss://relay.primal.net", "wss://relay.ditto.pub"],
   "film": ["wss://relay.damus.io", "wss://relay.primal.net"],
   "videoRooms": ["wss://relay.damus.io", "wss://relay.primal.net", "wss://relay.snort.social"],
   "paper": [
@@ -35,7 +34,6 @@
   ],
   "music": ["wss://relay.primal.net", "wss://relay.btcforplebs.com"],
   "musicFallback": "wss://drops.basspistol.org",
-  "antiprimal": "wss://antiprimal.net",
   "primalCache": "wss://cache.primal.net/v1",
   "serverPreview": [
     "wss://relay.damus.io",
@@ -43,7 +41,7 @@
     "wss://relay.snort.social",
     "wss://purplepag.es"
   ],
-  "deadHosts": ["nos.lol", "nostr.mom", "offchain.pub"],
+  "deadHosts": ["nos.lol", "nostr.mom", "offchain.pub", "antiprimal.net"],
   "blockedHostParts": [
     ".onion",
     "nostr.mutinywallet.com",

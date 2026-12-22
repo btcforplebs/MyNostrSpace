@@ -3,7 +3,7 @@
 // entry removed (a stuck entry would also keep the relay from being parked while the tab is hidden).
 import type NDK from '@nostr-dev-kit/ndk';
 import type { NDKFilter, NDKRelay } from '@nostr-dev-kit/ndk';
-import { bestCount, withinOrNull } from './countBest';
+import { bestCount, withinOrNull } from './countBest.ts';
 
 export const COUNT_WAIT_MS = 4000;
 
@@ -18,6 +18,10 @@ const ready = (relay: NDKRelay, ms: number) =>
     : withinOrNull(new Promise<boolean>((res) => relay.once('ready', () => res(true))), ms).then(
         (ok) => !!ok
       );
+
+/** The first of `urls` that is connected (`countOn` has just tried them), else the first. */
+export const firstUp = (ndk: NDK, urls: string[]): string =>
+  urls.find((url) => (ndk.pool.getRelay(url, false)?.status ?? 0) >= 5) ?? urls[0];
 
 let serial = 0;
 

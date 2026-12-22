@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import NDK, { NDKEvent, NDKSubscriptionCacheUsage } from '@nostr-dev-kit/ndk';
 import type { NDKFilter } from '@nostr-dev-kit/ndk';
+import { profileVideos, videoEmbed } from '../../lib/content/profileVideos';
 
 // Helper component for thumbnails
 const VideoThumbnail = ({ src }: { src: string }) => {
@@ -43,16 +44,6 @@ export const ProfileVideos = ({
     if (!ndk || !hexPubkey) return;
     setLoading(true);
 
-    const matchVideoBaseUrl = (url: string) => {
-      return (
-        url.match(/\.(mp4|mov|webm)$/i) ||
-        url.includes('youtube.com') ||
-        url.includes('youtu.be') ||
-        url.includes('vimeo.com') ||
-        url.includes('streamable.com')
-      );
-    };
-
     const filter: NDKFilter = {
       kinds: [1, 20],
       authors: [hexPubkey],
@@ -73,38 +64,15 @@ export const ProfileVideos = ({
     const newVideos: VideoItem[] = [];
 
     sub.on('event', (ev: NDKEvent) => {
-      if (ev.kind === 1063) {
-        let fileUrl = '';
-        let fileType = '';
-        let thumbUrl = '';
-        ev.tags.forEach((t) => {
-          if (t[0] === 'url') fileUrl = t[1];
-          if (t[0] === 'm') fileType = t[1];
-          if (t[0] === 'thumb') thumbUrl = t[1];
+      for (const { url, thumb } of profileVideos(ev)) {
+        const title = ev.kind === 1063 ? ev.content : ev.content.length < 50 ? ev.content : '';
+        newVideos.push({
+          id: ev.id + '-' + url,
+          url,
+          thumb,
+          title: title || 'Video',
+          created_at: ev.created_at || 0,
         });
-        if (fileUrl && fileType.startsWith('video/')) {
-          newVideos.push({
-            id: ev.id,
-            url: fileUrl,
-            thumb: thumbUrl,
-            title: ev.content || 'Video',
-            created_at: ev.created_at || 0,
-          });
-        }
-      } else if (ev.kind === 1 || ev.kind === 20) {
-        const urls = ev.content.match(/https?:\/\/[^\s]+/g);
-        if (urls) {
-          urls.forEach((url) => {
-            if (matchVideoBaseUrl(url)) {
-              newVideos.push({
-                id: ev.id + '-' + url,
-                url,
-                title: ev.content.length < 50 ? ev.content : 'Video',
-                created_at: ev.created_at || 0,
-              });
-            }
-          });
-        }
       }
     });
 
@@ -130,36 +98,13 @@ export const ProfileVideos = ({
         const isExpanded = expandedVideo === video.id;
 
         const renderVideoEmbed = (url: string) => {
-          const ytMatch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]+)/);
-          if (ytMatch) {
+          const embed = videoEmbed(url);
+          if (embed) {
             return (
               <iframe
-                src={`https://www.youtube.com/embed/${ytMatch[1]}?autoplay=1`}
-                title="YouTube video"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-                style={{ width: '100%', height: '100%', border: 'none' }}
-              />
-            );
-          }
-          const vimeoMatch = url.match(/vimeo\.com\/(\d+)/);
-          if (vimeoMatch) {
-            return (
-              <iframe
-                src={`https://player.vimeo.com/video/${vimeoMatch[1]}?autoplay=1`}
-                title="Vimeo video"
-                allow="autoplay; fullscreen; picture-in-picture"
-                allowFullScreen
-                style={{ width: '100%', height: '100%', border: 'none' }}
-              />
-            );
-          }
-          const streamableMatch = url.match(/streamable\.com\/([a-zA-Z0-9]+)/);
-          if (streamableMatch) {
-            return (
-              <iframe
-                src={`https://streamable.com/e/${streamableMatch[1]}?autoplay=1`}
-                title="Streamable video"
+                src={`${embed}?autoplay=1`}
+                title={video.title}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; fullscreen; gyroscope; picture-in-picture"
                 allowFullScreen
                 style={{ width: '100%', height: '100%', border: 'none' }}
               />
@@ -182,7 +127,7 @@ export const ProfileVideos = ({
               <div className="gallery-video-thumb" onClick={() => setExpandedVideo(video.id)}>
                 {video.thumb ? (
                   <img src={video.thumb} alt={video.title} loading="lazy" />
-                ) : !isYoutube ? (
+                ) : !videoEmbed(video.url) ? (
                   <VideoThumbnail src={video.url} />
                 ) : (
                   <div style={{ width: '100%', height: '100%', background: '#333' }} />

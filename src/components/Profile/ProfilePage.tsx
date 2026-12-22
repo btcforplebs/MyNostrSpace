@@ -32,8 +32,11 @@ import { AwardBadgeModal } from '../Badges/AwardBadgeModal';
 import { useProfileStats } from '../../hooks/useProfileStats';
 import { splitByFilter } from '../../lib/requests/queryMany';
 import type { Filter } from 'nostr-tools/filter';
-import type { NDKFilter } from '@nostr-dev-kit/ndk';
-import { fetchEventsSettled } from '../../lib/relays/fetchSettled';
+import type { NDKEvent, NDKFilter } from '@nostr-dev-kit/ndk';
+import { profileVideos } from '../../lib/content/profileVideos';
+
+/** How long the tab check listens for relays that connect or answer late. */
+const TAB_CHECK_MS = 8000;
 
 const ProfilePage = () => {
   const { user, ndk } = useNostr();
@@ -77,35 +80,35 @@ const ProfilePage = () => {
   useEffect(() => {
     if (!ndk || !hexPubkey) return;
 
-    const checkAll = async () => {
-      // These are lightweight checks, asked as ONE REQ per relay (six filters) instead of six in a row.
-      const filters: NDKFilter[] = [
-        { kinds: [1], authors: [hexPubkey], limit: 20 },
-        { kinds: [1, 1063], authors: [hexPubkey], limit: 20 },
-        {
-          kinds: [30023 as number],
-          authors: [hexPubkey],
-          '#t': ['recipe', 'zapcooking', 'nostrcooking'],
-          limit: 1,
-        },
-        { kinds: [30311 as number], authors: [hexPubkey], limit: 1 },
-        { kinds: [30023 as number], authors: [hexPubkey], limit: 10 },
-      ];
-      if (user?.pubkey)
-        filters.push({ kinds: [30009 as number], authors: [user.pubkey], limit: 1 });
-      const all = await fetchEventsSettled(ndk, filters);
+    // These are lightweight checks, asked as ONE REQ per relay (six filters) instead of six in a row. Tabs appear as
+    // answers land, for TAB_CHECK_MS: on a direct link no relay is connected yet, and a one-shot read ended empty.
+    const found: NDKEvent[] = [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const filters: NDKFilter[] = [
+      { kinds: [1], authors: [hexPubkey], limit: 20 },
+      { kinds: [1, 1063], authors: [hexPubkey], limit: 20 },
+      {
+        kinds: [30023 as number],
+        authors: [hexPubkey],
+        '#t': ['recipe', 'zapcooking', 'nostrcooking'],
+        limit: 1,
+      },
+      { kinds: [30311 as number], authors: [hexPubkey], limit: 1 },
+      { kinds: [30023 as number], authors: [hexPubkey], limit: 10 },
+    ];
+    if (user?.pubkey) filters.push({ kinds: [30009 as number], authors: [user.pubkey], limit: 1 });
+
+    const showTabs = () => {
+      timer = undefined;
       const [photosCheck, videosCheck, recipesCheck, streamsCheck, blogCheck, myBadges] =
-        splitByFilter(all, filters as Filter[]);
+        splitByFilter(found, filters as Filter[]);
 
       const hasP = photosCheck.some((e) =>
         e.content.match(/https?:\/\/[^\s]+\.(jpg|jpeg|png|webp|gif)/i)
       );
       setHasPhotos(hasP);
 
-      const hasV = videosCheck.some(
-        (e) => e.kind === 1063 || e.content.match(/https?:\/\/[^\s]+\.(mp4|mov|webm|avi|mkv|m3u8)/i)
-      );
-      setHasVideos(hasV);
+      setHasVideos(videosCheck.some((e) => profileVideos(e).length > 0));
 
       setHasRecipes(recipesCheck.length > 0);
       setHasLivestreams(streamsCheck.length > 0);
@@ -121,7 +124,22 @@ const ProfilePage = () => {
       if (user?.pubkey) setIsBadgeCreator((myBadges ?? []).length > 0);
     };
 
-    checkAll();
+    const showSoon = () => {
+      timer ??= setTimeout(showTabs, 100);
+    };
+    showSoon(); // another profile's tabs go away even when nothing is found
+    const sub = ndk.subscribe(filters, { closeOnEose: false, groupable: false }, false);
+    sub.on('event', (event: NDKEvent) => {
+      found.push(event);
+      showSoon();
+    });
+    sub.start();
+    const stop = setTimeout(() => sub.stop(), TAB_CHECK_MS);
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(stop);
+      sub.stop();
+    };
   }, [ndk, hexPubkey, user?.pubkey]);
 
   if (resolving) {

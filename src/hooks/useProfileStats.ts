@@ -2,7 +2,7 @@ import { useState, useCallback } from 'react';
 import { NDKEvent, NDKRelaySet } from '@nostr-dev-kit/ndk';
 import NDK from '@nostr-dev-kit/ndk';
 import { filterRelays, APP_RELAYS } from '../utils/relay';
-import { countOn } from '../lib/requests/count';
+import { countOn, onFirstUp } from '../lib/requests/count';
 import { useSubscriptionScope } from './useSubscriptionScope';
 import { readReceipt } from '../lib/zaps/zaps';
 import { walletPubkeyFor } from '../lib/zaps/walletKeys';
@@ -44,7 +44,7 @@ export function useProfileStats(
         ? filterRelays(relayEvent.tags.filter((t) => t[0] === 'r').map((t) => t[1]))
         : [];
 
-      // 2. Combine with forceful relays for better stats (Antiprimal is key for history/counts)
+      // 2. Combine with forceful relays for better stats (history/counts)
       const allRelays = [...userRelays, ...APP_RELAYS.STATS];
 
       const targetRelays = NDKRelaySet.fromRelayUrls(allRelays, ndk);
@@ -86,13 +86,12 @@ export function useProfileStats(
       // Before any subscription opens: an event that arrives before its listener is attached is lost.
       const walletPubkey = await walletPubkeyFor(ndk, user.pubkey);
       const noSub = { on: () => {} };
-      const antiprimalOnly = NDKRelaySet.fromRelayUrls(APP_RELAYS.FOLLOWER_COUNT, ndk);
       const followersSub =
         followerCount === null
           ? track(
               ndk.subscribe(
                 { kinds: [3], '#p': [user.pubkey], limit: STATS_EVENT_LIMIT },
-                { closeOnEose: true, relaySet: antiprimalOnly }
+                { closeOnEose: true, ...onFirstUp(ndk, APP_RELAYS.FOLLOWER_COUNT) }
               )
             )
           : noSub;

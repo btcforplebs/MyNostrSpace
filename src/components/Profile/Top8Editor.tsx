@@ -1,10 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import {
-  NDKRelaySet,
-  profileFromEvent,
-  type NDKEvent,
-  type NDKUserProfile,
-} from '@nostr-dev-kit/ndk';
+import { profileFromEvent, type NDKEvent, type NDKUserProfile } from '@nostr-dev-kit/ndk';
 import { nip19 } from 'nostr-tools';
 import { useFriends } from '../../hooks/useFriends';
 import { useBlockList } from '../../hooks/useBlockList';
@@ -14,6 +9,7 @@ import { getProfile, wantProfiles } from '../../hooks/profileCache';
 import type { Top8Status } from '../../hooks/useTop8';
 import { moveItem } from '../../utils/addressable';
 import { APP_RELAYS } from '../../utils/relay';
+import { askAside } from '../../lib/relays/asidePool';
 import { isBlockedUser } from '../../utils/blockedUsers';
 import { fetchEventsSettled } from '../../lib/relays/fetchSettled';
 import { classifyQuery, matchByName, RELAY_SEARCH_MIN } from '../../lib/profile/peopleSearch';
@@ -116,7 +112,7 @@ export const Top8Editor = ({
         const events = await fetchEventsSettled(
           ndk,
           { kinds: [0], search: query.text, limit: 20 },
-          { relaySet: NDKRelaySet.fromRelayUrls(APP_RELAYS.SEARCH, ndk) }
+          askAside(ndk, APP_RELAYS.SEARCH) ?? {}
         );
         const newest = new Map<string, NDKEvent>();
         for (const ev of events) {

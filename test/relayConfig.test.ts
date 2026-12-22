@@ -65,6 +65,22 @@ test('the outbox pool is more than purplepag.es', () => {
   assert.ok(APP_RELAYS.OUTBOX.includes('wss://purplepag.es'));
 });
 
+test('search has a spare relay, and none of its relays join the feeds', () => {
+  assert.ok(new Set(APP_RELAYS.SEARCH.map((u) => new URL(u).hostname)).size >= 2);
+  assert.deepEqual(
+    ALL_INITIAL_RELAYS.filter((u) => APP_RELAYS.SEARCH.includes(u)),
+    []
+  );
+});
+
+test('no relay set is left with only dead relays, and a saved list drops antiprimal.net', () => {
+  for (const set of [APP_RELAYS.STATS, APP_RELAYS.COUNT, APP_RELAYS.FOLLOWER_COUNT])
+    assert.ok(set.filter((u) => !isDeadRelay(u)).length >= 2);
+  assert.deepEqual(filterRelays(['wss://antiprimal.net', 'wss://relay.primal.net']), [
+    'wss://relay.primal.net',
+  ]);
+});
+
 test('server.js and the app read the same file', () => {
   const server = readFileSync(join(ROOT, 'server.js'), 'utf8');
   assert.match(server, /relays\.json/);

@@ -19,9 +19,15 @@ export interface FakeRelay {
 
 export async function fakeRelay(
   events: Event[] = [],
-  mode: FakeMode = 'normal'
+  mode: FakeMode = 'normal',
+  /** How long a connect takes to be accepted (a relay on a slow line). */
+  connectDelayMs = 0
 ): Promise<FakeRelay> {
-  const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  const wss = new WebSocketServer({
+    host: '127.0.0.1',
+    port: 0,
+    verifyClient: (_info, accept) => void setTimeout(() => accept(true), connectDelayMs),
+  });
   await new Promise<void>((r) => wss.once('listening', () => r()));
   const port = (wss.address() as { port: number }).port;
   const relay: FakeRelay = {

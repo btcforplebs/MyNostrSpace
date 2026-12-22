@@ -19,8 +19,11 @@ export const BlogPage: React.FC = () => {
   useEffect(() => {
     if (!ndk || !pubkey || !identifier) return;
 
+    let cancelled = false;
     const fetchArticle = async () => {
       setLoading(true);
+      setArticle(null);
+      setAuthor(null);
       try {
         const event = await findAddress(ndk, {
           kind: 30023,
@@ -28,20 +31,23 @@ export const BlogPage: React.FC = () => {
           identifier,
           relays: relayHints ?? [],
         });
-        if (event) {
-          setArticle(event);
-          const user = ndk.getUser({ pubkey });
-          const profile = await user.fetchProfile();
-          setAuthor(profile);
-        }
+        if (cancelled) return;
+        setArticle(event);
+        setLoading(false);
+        if (!event) return;
+        // The article is on screen already; the author's name and picture fill in when they land.
+        const profile = await ndk.getUser({ pubkey }).fetchProfile();
+        if (!cancelled) setAuthor(profile);
       } catch (error) {
         console.error('Failed to fetch article:', error);
-      } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
     fetchArticle();
+    return () => {
+      cancelled = true;
+    };
   }, [ndk, pubkey, identifier, relayHints]);
 
   if (loading) {

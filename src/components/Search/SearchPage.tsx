@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { useNostr } from '../../context/NostrContext';
-import { NDKEvent, NDKRelaySet } from '@nostr-dev-kit/ndk';
+import { NDKEvent } from '@nostr-dev-kit/ndk';
 import { isBlockedUser, hasBlockedKeyword } from '../../utils/blockedUsers';
 import { Navbar } from '../Shared/Navbar';
 import { APP_RELAYS } from '../../utils/relay';
 import './SearchPage.css';
 import { fetchEventsSettled } from '../../lib/relays/fetchSettled';
+import { askAside } from '../../lib/relays/asidePool';
 
 interface SearchResult {
   id: string;
@@ -36,14 +37,14 @@ export const SearchPage = () => {
       setPostResults([]);
 
       try {
-        const searchRelaySet = NDKRelaySet.fromRelayUrls(APP_RELAYS.SEARCH, ndk);
+        const searchRelays = askAside(ndk, APP_RELAYS.SEARCH) ?? {};
 
         // Fetch profiles (kind 0) from search relays with higher limit
         // Fetch profiles (kind 0) from search relays using NIP-50
         const profileEvents = await fetchEventsSettled(
           ndk,
           { kinds: [0], search: query, limit: 50 },
-          { relaySet: searchRelaySet }
+          searchRelays
         );
         const foundProfiles = new Map<string, SearchResult>();
 
@@ -79,7 +80,7 @@ export const SearchPage = () => {
         const noteEvents = await fetchEventsSettled(
           ndk,
           { kinds: [1], search: query, limit: 100 },
-          { relaySet: searchRelaySet }
+          searchRelays
         );
         const foundPosts = new Map<string, SearchResult>();
 

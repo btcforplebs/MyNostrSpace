@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useLocation, useParams, Link } from 'react-router-dom';
 import { useNostr } from '../../context/NostrContext';
-import { NDKEvent, NDKKind, type NDKFilter, type NDKUserProfile } from '@nostr-dev-kit/ndk';
+import { NDKEvent, type NDKUserProfile } from '@nostr-dev-kit/ndk';
+import { findAddress } from '../../lib/requests/findEvent';
 import { RichTextRenderer } from '../Shared/RichTextRenderer';
 import { Navbar } from '../Shared/Navbar';
 import './BlogPage.css';
@@ -9,6 +10,8 @@ import './BlogPage.css';
 export const BlogPage: React.FC = () => {
   const { pubkey, identifier } = useParams<{ pubkey: string; identifier: string }>();
   const { ndk } = useNostr();
+  // An naddr link passes its relay hints along.
+  const relayHints = (useLocation().state as { relays?: string[] } | null)?.relays;
   const [article, setArticle] = useState<NDKEvent | null>(null);
   const [author, setAuthor] = useState<NDKUserProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -19,12 +22,12 @@ export const BlogPage: React.FC = () => {
     const fetchArticle = async () => {
       setLoading(true);
       try {
-        const filter: NDKFilter = {
-          kinds: [30023 as NDKKind],
-          authors: [pubkey],
-          '#d': [identifier],
-        };
-        const event = await ndk.fetchEvent(filter);
+        const event = await findAddress(ndk, {
+          kind: 30023,
+          pubkey,
+          identifier,
+          relays: relayHints ?? [],
+        });
         if (event) {
           setArticle(event);
           const user = ndk.getUser({ pubkey });
@@ -39,7 +42,7 @@ export const BlogPage: React.FC = () => {
     };
 
     fetchArticle();
-  }, [ndk, pubkey, identifier]);
+  }, [ndk, pubkey, identifier, relayHints]);
 
   if (loading) {
     return (
@@ -129,7 +132,7 @@ export const BlogPage: React.FC = () => {
                 <div className="post-date">Posted on {dateStr}</div>
               </div>
               <div className="post-content">
-                <RichTextRenderer content={article.content} />
+                <RichTextRenderer content={article.content} markdownImages />
               </div>
             </article>
           </main>

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { NDKEvent } from '@nostr-dev-kit/ndk';
 import { useNavigate } from 'react-router-dom';
 import { useNostr } from '../../context/NostrContext';
-import { RichTextRenderer } from './RichTextRenderer';
+import { AttachedMedia, RichTextRenderer } from './RichTextRenderer';
 
 interface EmbeddedNoteProps {
   id: string;
@@ -112,6 +112,7 @@ export const EmbeddedNote = ({ id, depth = 0 }: EmbeddedNoteProps) => {
       </div>
       <div style={{ color: '#333' }}>
         <RichTextRenderer content={event.content} depth={depth} />
+        <AttachedMedia event={event} />
       </div>
       <div style={{ fontSize: '7.5pt', color: '#888', marginTop: '8px' }}>
         {new Date(event.created_at! * 1000).toLocaleString()}

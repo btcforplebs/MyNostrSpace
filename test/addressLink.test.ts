@@ -74,7 +74,11 @@ test("a post the app's relays don't have is found on the link's relay; one they 
   try {
     await ndk.connect(2000);
     const find = (identifier: string) =>
-      findAddress(ndk, { kind: 30402, pubkey: getPublicKey(sk), identifier, relays: [hint.url] });
+      findAddress(
+        ndk,
+        { kind: 30402, pubkey: getPublicKey(sk), identifier, relays: [hint.url] },
+        (urls) => urls
+      );
     assert.equal((await find('here'))?.content, 'here');
     assert.equal(hint.received.length, 0);
     assert.equal((await find('away'))?.content, 'away');

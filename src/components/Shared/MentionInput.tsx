@@ -1,14 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useFriends } from '../../hooks/useFriends';
 import { useNostr } from '../../context/NostrContext';
-import {
-  NDKEvent,
-  NDKUser,
-  NDKSubscriptionCacheUsage,
-  NDKRelaySet,
-  type NDKFilter,
-} from '@nostr-dev-kit/ndk';
+import { NDKEvent, NDKUser, NDKSubscriptionCacheUsage, type NDKFilter } from '@nostr-dev-kit/ndk';
 import { APP_RELAYS } from '../../utils/relay';
+import { askAside } from '../../lib/relays/asidePool';
 import { Avatar } from './Avatar';
 import './MentionInput.css';
 import { fetchEventsSettled } from '../../lib/relays/fetchSettled';
@@ -82,11 +77,10 @@ export const MentionInput: React.FC<MentionInputProps> = ({
 
     const timeoutId = setTimeout(async () => {
       try {
-        const searchRelaySet = NDKRelaySet.fromRelayUrls(APP_RELAYS.SEARCH, ndk);
         const filter: NDKFilter = { kinds: [0], search: suggestionQuery, limit: 5 };
 
         const events = await fetchEventsSettled(ndk, filter, {
-          relaySet: searchRelaySet,
+          ...askAside(ndk, APP_RELAYS.SEARCH),
           cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
         });
 

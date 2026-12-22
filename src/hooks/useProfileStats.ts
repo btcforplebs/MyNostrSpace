@@ -2,7 +2,7 @@ import { useState, useCallback } from 'react';
 import { NDKEvent, NDKRelaySet } from '@nostr-dev-kit/ndk';
 import NDK from '@nostr-dev-kit/ndk';
 import { filterRelays, APP_RELAYS } from '../utils/relay';
-import { countOn, firstUp } from '../lib/requests/count';
+import { countOn, onFirstUp } from '../lib/requests/count';
 import { useSubscriptionScope } from './useSubscriptionScope';
 import { readReceipt } from '../lib/zaps/zaps';
 import { walletPubkeyFor } from '../lib/zaps/walletKeys';
@@ -91,13 +91,7 @@ export function useProfileStats(
           ? track(
               ndk.subscribe(
                 { kinds: [3], '#p': [user.pubkey], limit: STATS_EVENT_LIMIT },
-                {
-                  closeOnEose: true,
-                  relaySet: NDKRelaySet.fromRelayUrls(
-                    [firstUp(ndk, APP_RELAYS.FOLLOWER_COUNT)],
-                    ndk
-                  ),
-                }
+                { closeOnEose: true, ...onFirstUp(ndk, APP_RELAYS.FOLLOWER_COUNT) }
               )
             )
           : noSub;

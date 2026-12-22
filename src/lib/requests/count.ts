@@ -2,7 +2,8 @@
 // support COUNT answers CLOSED or NOTICE, which NDK drops, so every ask is raced against a timeout and its pending
 // entry removed (a stuck entry would also keep the relay from being parked while the tab is hidden).
 import type NDK from '@nostr-dev-kit/ndk';
-import type { NDKFilter, NDKRelay } from '@nostr-dev-kit/ndk';
+import { NDKRelaySet, type NDKFilter, type NDKRelay } from '@nostr-dev-kit/ndk';
+import { asidePool, isOwnRelay, relayForAsk } from '../relays/asidePool.ts';
 import { bestCount, withinOrNull } from './countBest.ts';
 
 export const COUNT_WAIT_MS = 4000;
@@ -19,9 +20,14 @@ const ready = (relay: NDKRelay, ms: number) =>
         (ok) => !!ok
       );
 
-/** The first of `urls` that is connected (`countOn` has just tried them), else the first. */
-export const firstUp = (ndk: NDK, urls: string[]): string =>
-  urls.find((url) => (ndk.pool.getRelay(url, false)?.status ?? 0) >= 5) ?? urls[0];
+/** Subscription options for the first of `urls` that is connected (`countOn` has just tried them), else the first. */
+export function onFirstUp(ndk: NDK, urls: string[]) {
+  const relays = urls.map((url) => relayForAsk(ndk, url)).filter((r) => r !== null);
+  const relay = relays.find((r) => r.status >= 5) ?? relays[0];
+  if (!relay) return {};
+  const pool = isOwnRelay(ndk, relay.url) ? ndk.pool : asidePool(ndk);
+  return { relaySet: new NDKRelaySet(new Set([relay]), ndk, pool), pool };
+}
 
 let serial = 0;
 
@@ -34,8 +40,8 @@ export async function countOn(
 ): Promise<number | null> {
   const answers = await Promise.all(
     urls.map(async (url) => {
-      const relay = ndk.pool.getRelay(url, true);
-      if (!(await ready(relay, ms))) return null;
+      const relay = relayForAsk(ndk, url);
+      if (!relay || !(await ready(relay, ms))) return null;
       const c = (relay as unknown as { connectivity: CountConnectivity }).connectivity;
       const id = `mns-count-${++serial}`;
       try {

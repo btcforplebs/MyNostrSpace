@@ -39,6 +39,24 @@ test('what no player can open keeps the tab hidden', () => {
   );
 });
 
+test('hidden words and sensitive posts give no video, as in the note cards', () => {
+  const link = 'https://vimeo.com/12';
+  const post = (tags: string[][], text = link) => profileVideos({ kind: 1, content: text, tags });
+  assert.equal(post([]).length, 1);
+  assert.equal(post([['content-warning', 'nsfw']], `nsfw ${link}`).length, 0);
+  assert.equal(post([['t', 'NSFW']]).length, 0);
+  assert.equal(post([], `Porn ${link}`).length, 0);
+  const file = (...more: string[][]) =>
+    profileVideos({
+      kind: 1063,
+      content: '',
+      tags: [['url', 'https://a.b/1.mp4'], ['m', 'video/mp4'], ...more],
+    });
+  assert.equal(file().length, 1);
+  assert.equal(file(['content-warning']).length, 0);
+  assert.equal(file(['alt', 'xxx']).length, 0);
+});
+
 test('a kind 1063 file counts only when it is a video', () => {
   const file = (m: string) =>
     profileVideos({

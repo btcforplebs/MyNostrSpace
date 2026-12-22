@@ -31,6 +31,7 @@ export function fetchEventsSettled(
   relaySet?: NDKRelaySet
 ): Promise<Set<NDKEvent>> {
   const { onLate, onEvent, maxWait = FETCH_MAX_WAIT_MS, ...subOpts } = opts;
+  const pool = subOpts.pool ?? ndk.pool;
   return new Promise((resolve) => {
     const events = new Map<string, NDKEvent>();
     let settled = false;
@@ -44,7 +45,7 @@ export function fetchEventsSettled(
     );
     const finish = () => {
       clearTimeout(cap);
-      ndk.pool.off('relay:disconnect', onDrop);
+      pool.off('relay:disconnect', onDrop);
       sub.stop();
     };
     const settle = () => {
@@ -90,7 +91,7 @@ export function fetchEventsSettled(
       if (!reason.startsWith('auth-required')) once(relay.url, () => watch?.failed());
       closedReceived(relay, reason);
     };
-    ndk.pool.on('relay:disconnect', onDrop);
+    pool.on('relay:disconnect', onDrop);
 
     // The relays are known only once NDK picks them, which (with a cache) is after the cache answered.
     // startWithRelays is private in NDK's types; it is the one place the relay set is fixed.

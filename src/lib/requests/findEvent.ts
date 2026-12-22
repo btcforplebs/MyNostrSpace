@@ -8,14 +8,29 @@ import {
 } from '@nostr-dev-kit/ndk';
 import type NDK from '@nostr-dev-kit/ndk';
 import type { Address } from '../content/addressLink';
+import { isPublicHost } from '../music/songPublish.ts';
+import { filterRelays } from '../../utils/relay.ts';
+import { askAside, isOwnRelay } from '../relays/asidePool.ts';
 import { relayUnavailable } from '../relays/ndkPlumbing.ts';
 import { settleWatch } from '../relays/settle.ts';
 
 /** The longest a relay that neither answers nor fails can hold up "not found". */
 export const FIND_MAX_WAIT_MS = 8000;
 
+/** Relays a stranger names (a link's hints, an author's relay list): never a blocked or dead one, nor a private,
+ *  loopback or .onion address. The reader's own relays (Settings) may still be on their LAN. */
+export const strangerRelays = (urls: string[]): string[] =>
+  filterRelays(urls.filter((u) => typeof u === 'string')).filter((u) => {
+    try {
+      const { protocol, hostname } = new URL(u);
+      return /^wss?:$/.test(protocol) && isPublicHost(hostname.replace(/\.+$/, ''));
+    } catch {
+      return false;
+    }
+  });
+
 export const relaySetFrom = (urls: string[], ndk: NDK): NDKRelaySet | null => {
-  const valid = urls.filter((u) => /^wss?:\/\//.test(u));
+  const valid = strangerRelays(urls);
   if (valid.length === 0) return null;
   try {
     return NDKRelaySet.fromRelayUrls(valid, ndk);
@@ -83,8 +98,9 @@ export function newestFrom(
     const closedReceived = sub.closedReceived.bind(sub);
     sub.closedReceived = (relay: NDKRelay, reason: string) => {
       closedReceived(relay, reason);
-      // auth-required is answered by the relay plumbing (AUTH once, then the REQ goes again): not a failure.
-      if (!reason.startsWith('auth-required')) done(relay.url, 'failed');
+      // On the app's pool auth-required is answered by the relay plumbing (AUTH once, then the REQ goes again): not a
+      // failure. Nobody signs in to a relay outside it.
+      if (pool !== ndk.pool || !reason.startsWith('auth-required')) done(relay.url, 'failed');
     };
     pool.on('relay:disconnect', onDrop);
     sub.start();
@@ -124,18 +140,26 @@ export const firstFound = <T>(attempts: Promise<T | null>[]): Promise<T | null> 
  * are up to three of the link's relay hints and the author's write relays asked too. Null (the page's "not found")
  * comes only when every one of them has answered, failed or run out of time.
  */
-export async function findAddress(ndk: NDK, a: Address): Promise<NDKEvent | null> {
+export async function findAddress(
+  ndk: NDK,
+  a: Address,
+  /** Which of the relays strangers name may be asked; tests let their 127.0.0.1 ones in. */
+  allowed: (urls: string[]) => string[] = strangerRelays
+): Promise<NDKEvent | null> {
   const filter = { kinds: [a.kind], authors: [a.pubkey], '#d': [a.identifier] } as NDKFilter;
-  const on = (urls: string[], onEmpty?: () => void) => {
-    const relaySet = relaySetFrom(urls, ndk);
-    return relaySet ? newestFrom(ndk, filter, relaySet, { onEmpty }) : Promise.resolve(null);
+  const on = (urls: string[], most: number) => {
+    const elsewhere = allowed(urls).filter((url) => !isOwnRelay(ndk, url));
+    const ask = askAside(ndk, elsewhere.slice(0, most));
+    return ask ? newestFrom(ndk, filter, ask.relaySet, { pool: ask.pool }) : Promise.resolve(null);
   };
   let elsewhere: Promise<NDKEvent | null> | undefined;
   const lookElsewhere = () =>
     (elsewhere ??= firstFound([
-      on(a.relays.slice(0, 3)),
-      relayListFor(ndk, a.pubkey).then((list) => on((list?.writeRelayUrls ?? []).slice(0, 4))),
+      on(a.relays, 3),
+      relayListFor(ndk, a.pubkey).then((list) => on(list?.writeRelayUrls ?? [], 4)),
     ]));
-  const own = on(ndk.explicitRelayUrls ?? [], lookElsewhere);
+  const own = newestFrom(ndk, filter, NDKRelaySet.fromRelayUrls(ndk.explicitRelayUrls ?? [], ndk), {
+    onEmpty: lookElsewhere,
+  });
   return firstFound([own, own.then((event) => event ?? lookElsewhere())]);
 }

@@ -12,6 +12,14 @@ export const hasHiddenWord = (text: string) => {
   return HIDDEN_WORDS.some((w) => lower.includes(w));
 };
 
+/** A post its author marked sensitive: a content warning or a blocked topic. */
+export const isSensitive = (tags: string[][]) =>
+  tags.some(
+    (t) =>
+      t?.[0] === 'content-warning' ||
+      (t?.[0] === 't' && typeof t[1] === 'string' && BLOCKED_TAGS.includes(t[1].toLowerCase()))
+  );
+
 /** What a bare http(s) link is drawn as, from its extension; null for an ordinary link. */
 export function linkKind(url: string): LinkKind | null {
   if (!/^https?:\/\/\S+$/.test(url)) return null;
@@ -31,12 +39,7 @@ export function attachedMedia(ev: { content: string; tags: string[][] }) {
   // A repost's embedded JSON is only hash- and signature-checked: a tag can hold anything, so only text ones are read.
   const tags = ev.tags.filter((t) => Array.isArray(t) && t.every((v) => typeof v === 'string'));
   if (!tags.some((t) => t[0] === 'imeta')) return none;
-  const sensitive = ev.tags.some(
-    (t) =>
-      t?.[0] === 'content-warning' ||
-      (t?.[0] === 't' && typeof t[1] === 'string' && BLOCKED_TAGS.includes(t[1].toLowerCase()))
-  );
-  if (sensitive) return none;
+  if (isSensitive(ev.tags)) return none;
   // The renderer splits text on spaces and line breaks; a link counts as shown only when it draws it as media.
   const seen = new Set(ev.content.split(/[ \n]/).filter((w) => linkKind(w)));
   const fresh = imetaMedia(tags).filter(

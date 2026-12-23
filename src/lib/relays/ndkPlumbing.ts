@@ -38,6 +38,7 @@ interface RelaySubItem {
 }
 interface RelaySub {
   status: number;
+  fingerprint: string;
   items: Map<string, RelaySubItem>;
   close(): void;
   _subId?: string;
@@ -45,8 +46,12 @@ interface RelaySub {
 }
 const connectivityOf = (r: NDKRelay) =>
   (r as unknown as { connectivity: Connectivity }).connectivity;
-const relaySubsOf = (r: NDKRelay) =>
-  (r as unknown as { subs?: { subscriptions: Map<string, RelaySub[]> } }).subs?.subscriptions;
+interface RelaySubManager {
+  subscriptions: Map<string, RelaySub[]>;
+  onRelaySubscriptionClose(rs: RelaySub): void;
+}
+const relaySubManagerOf = (r: NDKRelay) => (r as unknown as { subs?: RelaySubManager }).subs;
+const relaySubsOf = (r: NDKRelay) => relaySubManagerOf(r)?.subscriptions;
 
 /** Relays a signer (a bunker link) answers on: never parked, gated or budgeted. */
 export const signerRelays = new Set<string>();
@@ -223,6 +228,16 @@ export function attachRelayPlumbing(
       }
       return onMessage.call(this, ev);
     };
+
+    // NDK cleans a finished request up twice, and the second time drops whichever other one with the same kind of filter
+    // is listed. That one was then never closed: it went out with no filter at all if its reader had left by then.
+    const list = relaySubManagerOf(relay);
+    if (list) {
+      const drop = list.onRelaySubscriptionClose.bind(list);
+      list.onRelaySubscriptionClose = (rs) => {
+        if (list.subscriptions.get(rs.fingerprint)?.includes(rs)) drop(rs);
+      };
+    }
 
     const subscribe = relay.subscribe.bind(relay);
     relay.subscribe = (...args: Parameters<NDKRelay['subscribe']>) => {

@@ -211,3 +211,41 @@ test('a request nobody reads any more is closed even at a relay that never sends
     await server.close();
   }
 });
+
+test('a request whose reader left before it was sent never goes out, whatever ended just before', async () => {
+  const server = await fakeRelay([], 'silent');
+  const ndk = new NDK({ explicitRelayUrls: [server.url], enableOutboxModel: false });
+  const plumbing = attachRelayPlumbing(ndk);
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  try {
+    await ndk.connect(2000);
+    const relay = [...ndk.pool.relays.values()][0];
+    const sent: string[] = [];
+    const c = conn(relay);
+    const send = c.send;
+    c.send = (m) => (sent.push(m), send(m));
+    const open = (a: string, groupableDelay: number) =>
+      ndk.subscribe({ kinds: [1], authors: [a.repeat(64)] }, { closeOnEose: true, groupableDelay });
+    open('a', 5);
+    await wait(60);
+    // The next two gather while the first ends: NDK forgot the gathering request when it cleaned up the first, so a
+    // later reader got a request of its own, and one whose reader had left still went out, empty.
+    const left = open('b', 300);
+    await wait(30);
+    server.push(['EOSE', JSON.parse(sent[0])[1]]);
+    await wait(60);
+    const joined = open('c', 300);
+    await wait(30);
+    left.stop();
+    joined.stop();
+    await wait(350);
+    assert.deepEqual(
+      sent.filter((m) => m.startsWith('["REQ"')).map((m) => JSON.parse(m)[2].authors[0][0]),
+      ['a']
+    );
+  } finally {
+    plumbing.stop();
+    for (const r of ndk.pool.relays.values()) r.disconnect();
+    await server.close();
+  }
+});

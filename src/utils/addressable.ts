@@ -30,7 +30,7 @@ export const loadedFrom = (e: { id: string; created_at?: number } | null | undef
   e ? { id: e.id, created_at: e.created_at ?? 0 } : null;
 
 /** Whether `a` replaces `b` on a relay: the later one, or on a tie the lower id (NIP-01). */
-const replaces = (a: Pick<ListEvent, 'id' | 'created_at'>, b: typeof a) =>
+export const replaces = (a: Pick<ListEvent, 'id' | 'created_at'>, b: typeof a) =>
   a.created_at > b.created_at || (a.created_at === b.created_at && a.id < b.id);
 
 /**

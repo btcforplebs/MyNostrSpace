@@ -84,14 +84,17 @@ const batchers = new WeakMap<NDK, ProfileBatcher>();
 async function fetchProfileBatch(ndk: NDK, pubkeys: string[]): Promise<void> {
   const apply = (ev: NDKEvent) => {
     const user = ndk.getUser({ pubkey: ev.pubkey });
-    const had = (user.profile as ExtendedProfile | undefined)?.created_at ?? 0;
-    if (had && (ev.created_at ?? 0) <= had) return;
+    // getUser makes a new object each time, so the copy to compare with is the one held here. A snapshot's byline
+    // (seeded) is only a name and picture: the full profile replaces it even at the same date.
+    const held = cache.get(ev.pubkey);
+    const had = (held && !held.seeded && held.profile?.created_at) || 0;
+    if (had && (ev.created_at ?? 0) <= Number(had)) return;
     try {
       user.profile = profileFromEvent(ev);
     } catch {
       return; // content that isn't JSON: keep what we had
     }
-    const entry = cache.get(ev.pubkey);
+    const entry = held;
     if (entry) {
       entry.profile = user.profile as ExtendedProfile;
       entry.seeded = false;

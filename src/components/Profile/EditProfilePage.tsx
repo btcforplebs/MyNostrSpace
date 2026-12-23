@@ -128,8 +128,9 @@ const EditProfilePage = () => {
       const saved: string[] = [];
       const failed: string[] = [];
       if (basicDirty) {
-        const ok = await publishBasic(basicFormData, basicFrom);
-        if (!ok) return;
+        const result = await publishBasic(basicFormData, basicFrom);
+        if (result === 'reloaded') setBasicTouched(false); // refill from the relays' copy
+        if (result !== 'saved') return;
         saved.push('profile');
         setBasicTouched(false);
       }

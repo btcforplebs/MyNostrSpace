@@ -96,6 +96,8 @@ test('profileSaveRefusal: newer copy, unloaded form, missing copy', () => {
   const loaded = { created_at: 100 };
   assert.equal(profileSaveRefusal({ created_at: 101 }, loaded)?.code, 'changed');
   assert.equal(profileSaveRefusal({ created_at: 100 }, loaded), null);
+  // Only an older copy answered: saving on it would undo what the newer one has.
+  assert.equal(profileSaveRefusal({ created_at: 99 }, loaded)?.code, 'older');
   assert.equal(profileSaveRefusal({ created_at: 100 }, null)?.code, 'notLoaded');
   assert.equal(profileSaveRefusal(undefined, null), null); // a first profile
   assert.equal(profileSaveRefusal(undefined, loaded)?.code, 'relays');

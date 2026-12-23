@@ -37,7 +37,7 @@ export function profileSaveRefusal(
     return base
       ? {
           code: 'notLoaded',
-          text: 'Your profile had not loaded when you saved, so saving would have replaced it. Nothing was changed. Reload the page and try again.',
+          text: 'Your profile had not loaded when you saved, so saving would have replaced it. It has been reloaded; make your change again. Nothing was changed.',
         }
       : null;
   if (!base)
@@ -49,6 +49,12 @@ export function profileSaveRefusal(
     return {
       code: 'changed',
       text: 'Your profile changed in another app since this page loaded. It has been reloaded; make your change again. Nothing was changed.',
+    };
+  // The relay with the copy the page loaded isn't answering. Building on the older one would undo the newer edits.
+  if (base.created_at < loaded.created_at)
+    return {
+      code: 'older',
+      text: "A relay is missing: the ones that answered don't have your newest profile, only an older one. Nothing was changed, and your edits are still here. Try again when it's back.",
     };
   return null;
 }

@@ -41,14 +41,14 @@ export const SettingsPage = () => {
       if (!over && !checked && servers.length) setBlossomServers(servers);
     });
     loadOwnAddressable(ndk, pubkey, { kind: MEDIA_SERVERS_KIND })
-      .then(({ loaded, event, refusal }) => {
+      .then(({ loaded, event, refusal, missed }) => {
         if (over) return;
         if (event || !refusal) {
           checked = true;
           setBlossomServers(mediaServersOf(event?.tags));
         }
         setLoadedServers(loaded);
-        if (refusal) setServersProblem(refusal.text);
+        setServersProblem(refusal?.text ?? missed ?? '');
       })
       .catch((e) => {
         console.error('Failed to load media servers:', e);

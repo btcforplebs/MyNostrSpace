@@ -57,6 +57,9 @@ test('the list counts as loaded only when the own relays answered', async () => 
   assert.deepEqual(mediaServersOf(ok.event?.tags), ['https://a.example']);
   assert.equal((await load([null, null])).loaded, null); // really none
 
+  // Every relay answered: nothing to warn about.
+  assert.equal(ok.missed, undefined);
+
   for (const lists of [
     ['down', 'down'],
     [null, 'down'],
@@ -65,6 +68,29 @@ test('the list counts as loaded only when the own relays answered', async () => 
     assert.equal(r.loaded, undefined); // Save stays off
     assert.match(r.refusal!.text, /media server list/);
   }
+});
+
+test('a list loaded while a relay was silent says it may be an older copy, and can still be saved', async () => {
+  const saved = servers('https://a.example');
+  const own = [...RELAYS, 'wss://three.example'];
+  const list = sign(
+    10002,
+    own.map((r) => ['r', r])
+  );
+  const { loaded, missed, refusal } = await loadOwnAddressable(signedIn(), pubkey, {
+    kind,
+    ask: async (url, filter) =>
+      url === own[2]
+        ? { events: [], answered: false, connected: false }
+        : {
+            events: [filter.kinds[0] === 10002 ? list : saved],
+            answered: true,
+            connected: true,
+          },
+  });
+  assert.equal(refusal, undefined);
+  assert.equal(loaded?.id, saved.id);
+  assert.match(missed!, /Only 2 of your 3 relays answered.*older copy of your media server list/);
 });
 
 test('a save on a list that never loaded, or was changed elsewhere, signs nothing', async () => {

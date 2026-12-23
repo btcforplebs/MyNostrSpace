@@ -4,7 +4,7 @@ import { useProfile } from '../../hooks/useProfile';
 import { useEffect, useMemo, useState } from 'react';
 import { readReceipt } from '../../lib/zaps/zaps';
 import { walletPubkeyFor } from '../../lib/zaps/walletKeys';
-import { fallbackOnce } from '../../lib/media/pictures';
+import { Avatar } from '../Shared/Avatar';
 
 interface ChatMessageProps {
   msg: NDKEvent;
@@ -58,7 +58,7 @@ export const ChatMessage = ({ msg }: ChatMessageProps) => {
     profile?.picture ||
       profile?.image ||
       (zapperInfo ? '' : msg.author?.profile?.picture || msg.author?.profile?.image) ||
-      `https://robohash.org/${displayPubkey}`
+      ''
   );
 
   // A receipt not (yet) proven by the recipient's wallet is not shown at all: no sender, no amount.
@@ -80,17 +80,12 @@ export const ChatMessage = ({ msg }: ChatMessageProps) => {
         }}
       >
         <Link to={`/p/${zapperInfo.pubkey}`} style={{ flexShrink: 0 }}>
-          <img
+          <Avatar
+            key={profilePicture}
+            pubkey={zapperInfo.pubkey}
             src={profilePicture}
-            alt={displayName}
-            style={{
-              width: '32px',
-              height: '32px',
-              borderRadius: '50%',
-              objectFit: 'cover',
-              border: '1px solid #ffd700',
-            }}
-            onError={fallbackOnce(`https://robohash.org/${zapperInfo.pubkey}`)}
+            size={32}
+            style={{ borderRadius: '50%', border: '1px solid #ffd700' }}
           />
         </Link>
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -143,17 +138,12 @@ export const ChatMessage = ({ msg }: ChatMessageProps) => {
       style={{ display: 'flex', gap: '8px', alignItems: 'flex-start', marginBottom: '8px' }}
     >
       <Link to={`/p/${msg.pubkey}`} style={{ flexShrink: 0 }}>
-        <img
+        <Avatar
+          key={profilePicture}
+          pubkey={msg.pubkey}
           src={profilePicture}
-          alt={displayName}
-          style={{
-            width: '32px',
-            height: '32px',
-            borderRadius: '50%',
-            objectFit: 'cover',
-            border: '1px solid #ccc',
-          }}
-          onError={fallbackOnce(`https://robohash.org/${msg.pubkey}`)}
+          size={32}
+          style={{ borderRadius: '50%', border: '1px solid #ccc' }}
         />
       </Link>
       <div style={{ flex: 1, minWidth: 0 }}>

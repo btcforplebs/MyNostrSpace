@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useNostr } from '../../context/NostrContext';
 import { NDKEvent } from '@nostr-dev-kit/ndk';
 import { Navbar } from '../Shared/Navbar';
+import { Avatar } from '../Shared/Avatar';
 import { isBlockedUser, hasBlockedKeyword } from '../../utils/blockedUsers';
 import '../Landing/LandingPage.css'; // Reuse Landing Page CSS directly
 import { fetchEventsSettled } from '../../lib/relays/fetchSettled';
@@ -308,12 +309,15 @@ export const BrowsePage = () => {
                       <Link to={`/p/${profile.pubkey}`} className="person-link">
                         <div className="person-name">{profile.name || 'User'}</div>
                         <div className="person-pic">
-                          <img
-                            src={
-                              profile.picture || `https://robohash.org/${profile.pubkey}?set=set4`
-                            }
-                            alt=""
-                          />
+                          {profile.picture ? (
+                            <img src={profile.picture} alt="" />
+                          ) : (
+                            <Avatar
+                              pubkey={profile.pubkey}
+                              size={80}
+                              style={{ margin: '0 auto' }}
+                            />
+                          )}
                         </div>
                       </Link>
                     </div>

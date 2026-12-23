@@ -4,6 +4,7 @@ import { useNostr } from '../../context/NostrContext';
 import { NDKEvent, NDKKind } from '@nostr-dev-kit/ndk';
 import { WavlakePlayer } from '../Music/WavlakePlayer';
 import { Navbar } from '../Shared/Navbar';
+import { Avatar } from '../Shared/Avatar';
 import { fallbackOnce } from '../../lib/media/pictures';
 import { NewestByAddress, withNewest } from '../../lib/content/newest';
 import { isLiveNow, withStream } from '../../lib/content/streams';
@@ -411,10 +412,11 @@ export const LandingPage = () => {
                             {profile.name || profile.display_name || 'Anon'}
                           </div>
                           <div className="person-pic">
-                            <img
-                              src={profile.picture || `https://robohash.org/${pk}?set=set4`}
-                              alt=""
-                            />
+                            {profile.picture ? (
+                              <img src={profile.picture} alt="" />
+                            ) : (
+                              <Avatar pubkey={pk} size={80} style={{ margin: '0 auto' }} />
+                            )}
                           </div>
                         </Link>
                       </div>

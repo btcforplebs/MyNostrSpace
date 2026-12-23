@@ -5,6 +5,7 @@ import { NDKEvent, type NDKUserProfile } from '@nostr-dev-kit/ndk';
 import { findAddress } from '../../lib/requests/findEvent';
 import { RichTextRenderer } from '../Shared/RichTextRenderer';
 import { Navbar } from '../Shared/Navbar';
+import { Avatar } from '../Shared/Avatar';
 import './BlogPage.css';
 
 export const BlogPage: React.FC = () => {
@@ -110,12 +111,11 @@ export const BlogPage: React.FC = () => {
             <div className="author-box">
               <div className="author-pic">
                 <Link to={`/p/${pubkey}`}>
-                  <img
-                    src={
-                      author?.image || author?.picture || `https://robohash.org/${pubkey}?set=set4`
-                    }
-                    alt={author?.name}
-                  />
+                  {author?.image || author?.picture ? (
+                    <img src={author.image || author.picture} alt={author.name} />
+                  ) : (
+                    <Avatar pubkey={pubkey} size={150} style={{ margin: '0 auto 8px' }} />
+                  )}
                 </Link>
               </div>
               <div className="author-info">

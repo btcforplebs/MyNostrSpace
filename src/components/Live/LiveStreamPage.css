@@ -9,6 +9,11 @@
   color: var(--myspace-text);
 }
 
+/* A title, summary or name without spaces wraps instead of making the page scroll sideways */
+.livestream-wrapper {
+  overflow-wrap: anywhere;
+}
+
 /* Override some specific elements that SHOULD be white */
 .myspace-container .status-badge,
 .myspace-container .post-button,

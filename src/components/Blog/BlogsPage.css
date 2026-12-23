@@ -48,6 +48,7 @@
   padding: var(--myspace-spacing-md);
   display: flex;
   gap: var(--myspace-spacing-md);
+  overflow-wrap: anywhere; /* one long link without spaces made the page scroll sideways */
 }
 
 .bp-card-left {

@@ -42,6 +42,20 @@ test('bold and http(s) links; anything else stays the text it was', () => {
     assert.deepEqual(inlineParts(line), [text(line)], line);
 });
 
+test('*italic* loses its stars; stars that mark nothing stay', () => {
+  assert.deepEqual(inlineParts('Fold *gently*, then **bake** (*20 min*)'), [
+    text('Fold '),
+    { type: 'italic', text: 'gently' },
+    text(', then '),
+    { type: 'bold', text: 'bake' },
+    text(' ('),
+    { type: 'italic', text: '20 min' },
+    text(')'),
+  ]);
+  for (const line of ['2 * 3 * 4', '2*3*4', '5* rated', '* salt *', '*', '**', '*a', 'a * b*'])
+    assert.deepEqual(inlineParts(line), [text(line)], line);
+});
+
 test('a heading keeps inner spaces and # signs, and drops only a closing run', () => {
   const heading = (line: string) => (markdownBlock(line) as { text: string }).text;
   assert.equal(heading('# a    b  '), 'a    b');
@@ -65,9 +79,18 @@ const HOSTILE = (n: number) => {
     `---${gap}x`,
     `${'- '.repeat(n / 2)}x`,
     `${gap}- x`,
-    ...['**a', '[a](', '__a', '[', '![', '![a](https://x.example', '[a](https://x.example/'].map(
-      (s) => s.repeat(n / s.length)
-    ),
+    ...[
+      '**a',
+      '*a',
+      '* a',
+      '*a ',
+      '[a](',
+      '__a',
+      '[',
+      '![',
+      '![a](https://x.example',
+      '[a](https://x.example/',
+    ].map((s) => s.repeat(n / s.length)),
   ];
 };
 const slowest = (lines: string[], run: (line: string) => void) =>

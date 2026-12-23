@@ -265,7 +265,7 @@ interface RichTextRendererProps {
   depth?: number;
   /** Draw markdown images, ![alt](url): blog bodies only, a note's text is not markdown. */
   markdownImages?: boolean;
-  /** Draw headings, lists, bold and links as well as the images: recipes. */
+  /** Draw headings, lists, bold, italic and links as well as the images: recipes. */
   markdown?: boolean;
 }
 
@@ -419,6 +419,7 @@ export const RichTextRenderer: React.FC<RichTextRendererProps> = React.memo(
         : // A run of spaces shows as one, but renderWords would make an element for each.
           inlineParts(text.replace(/ {2,}/g, ' ')).map((part, i) => {
             if (part.type === 'bold') return <strong key={i}>{renderWords(part.text)}</strong>;
+            if (part.type === 'italic') return <em key={i}>{renderWords(part.text)}</em>;
             if (part.type !== 'link')
               return <React.Fragment key={i}>{renderWords(part.text)}</React.Fragment>;
             if (hasHiddenWord(`${part.text} ${part.href}`)) return null;

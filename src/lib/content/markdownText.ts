@@ -1,4 +1,4 @@
-// The markdown recipes are written in: headings, lists, bold, links (pictures: markdownImages.ts). It returns parts to
+// The markdown recipes are written in: headings, lists, bold, italic, links (pictures: markdownImages.ts). It returns parts to
 // draw, never HTML; only http(s) links become links. Every repeat is bounded, so hostile text can't run away.
 
 export type Block =
@@ -33,19 +33,20 @@ export function markdownBlock(line: string): Block {
 }
 
 export type Inline =
-  | { type: 'text' | 'bold'; text: string }
+  | { type: 'text' | 'bold' | 'italic'; text: string }
   | { type: 'link'; text: string; href: string };
 
 const INLINE =
-  /\*\*(?=\S)([^*\n]{1,500})\*\*|(?<![\w])__(?=\S)([^_\n]{1,500})__(?![\w])|(?<!!)\[([^[\]\n]{1,300})\]\((https?:\/\/[^\s()<>]{1,2000})\)/gi;
+  /\*\*(?=\S)([^*\n]{1,500})\*\*|(?<![\w])__(?=\S)([^_\n]{1,500})__(?![\w])|(?<!!)\[([^[\]\n]{1,300})\]\((https?:\/\/[^\s()<>]{1,2000})\)|(?<![\w*])\*(?=[^\s*])([^*\n]{1,500})(?<!\s)\*(?![\w*])/gi;
 
-/** Bold and links in a line's text, in order. */
+/** Bold, italic and links in a line's text, in order. */
 export function inlineParts(text: string): Inline[] {
   const parts: Inline[] = [];
   let from = 0;
   for (const m of text.matchAll(INLINE)) {
     if (m.index > from) parts.push({ type: 'text', text: text.slice(from, m.index) });
     if (m[4]) parts.push({ type: 'link', text: m[3], href: m[4] });
+    else if (m[5]) parts.push({ type: 'italic', text: m[5] });
     else parts.push({ type: 'bold', text: m[1] ?? m[2] });
     from = m.index + m[0].length;
   }

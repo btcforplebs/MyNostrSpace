@@ -369,9 +369,20 @@ export const RichTextRenderer: React.FC<RichTextRendererProps> = React.memo(
             }
 
             if (type === 'note' || type === 'nevent') {
-              const id = type === 'note' ? (data as string) : (data as { id: string }).id;
-              if (!id) return <span key={wordIndex}>{word} </span>;
-              return <EmbeddedNote key={wordIndex} id={id} depth={depth + 1} />;
+              const note =
+                type === 'note'
+                  ? { id: data as string }
+                  : (data as { id: string; relays?: string[]; author?: string });
+              if (!note.id) return <span key={wordIndex}>{word} </span>;
+              return (
+                <EmbeddedNote
+                  key={wordIndex}
+                  id={note.id}
+                  relays={note.relays}
+                  author={note.author}
+                  depth={depth + 1}
+                />
+              );
             }
 
             if (type === 'naddr') {

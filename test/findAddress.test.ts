@@ -8,6 +8,7 @@ import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure
 import {
   findAddress,
   findByPerson,
+  findNote,
   newestFrom,
   strangerRelays,
 } from '../src/lib/requests/findEvent.ts';
@@ -229,4 +230,26 @@ test("the mention box and the Follow button don't fetch a contact list with the 
     readFileSync(join(import.meta.dirname, '../src/components', p), 'utf8');
   assert.match(src('Shared/MentionInput.tsx'), /useFriends\(used \? user\?\.pubkey : undefined\)/);
   assert.match(src('Profile/ContactBox.tsx'), /useFriends\(\)/);
+});
+
+const quoted = finalizeEvent({ kind: 1, created_at: 1700000000, tags: [], content: 'quoted' }, sk);
+
+test("a quoted note only on the link's relay, or only on its author's, is found", async () => {
+  const away = await fakeRelay([quoted]);
+  const list = finalizeEvent(
+    { kind: 10002, created_at: 1700000000, tags: [['r', away.url]], content: '' },
+    sk
+  );
+  await fresh([await fakeRelay(), await fakeRelay()], await fakeRelay([list]), async (ndk) => {
+    const hinted = await findNote(ndk, quoted.id, undefined, { hints: [away.url], allowed: local });
+    assert.equal(hinted?.content, 'quoted');
+    assert.equal((await findNote(ndk, quoted.id, pubkey, { allowed: local }))?.content, 'quoted');
+    // Nothing to go on: not found, not a hang. A hint on a private address is never asked.
+    const asked = () => away.received.filter((m) => m[0] === 'REQ').length;
+    const before = asked();
+    assert.equal(await findNote(ndk, 'f'.repeat(64)), null);
+    assert.equal(await findNote(ndk, 'f'.repeat(64), undefined, { hints: [away.url] }), null);
+    assert.equal(asked(), before);
+  });
+  await away.close();
 });

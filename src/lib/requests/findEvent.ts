@@ -172,14 +172,14 @@ export interface FindOptions {
 }
 
 /**
- * The newest event for `filter`, which `pubkey` wrote or is named in. The app's relays are asked first; only when they
+ * The newest event for `filter`, which `pubkey` (when known) wrote or is named in. The app's relays are asked first; only when they
  * don't have it are up to three relay hints and that person's write relays asked too. Null (the page's "not found")
  * comes only when every one of them has answered, failed or run out of time.
  */
 export async function findByPerson(
   ndk: NDK,
   filter: NDKFilter | NDKFilter[],
-  pubkey: string,
+  pubkey: string | undefined,
   { hints = [], allowed = strangerRelays, onEvent, signal, follow }: FindOptions = {}
 ): Promise<NDKEvent | null> {
   const on = (urls: string[], most: number) => {
@@ -194,7 +194,9 @@ export async function findByPerson(
   const lookElsewhere = () =>
     (elsewhere ??= firstFound([
       on(hints, 3),
-      relayListFor(ndk, pubkey).then((list) => on(list?.writeRelayUrls ?? [], 4)),
+      pubkey
+        ? relayListFor(ndk, pubkey).then((list) => on(list?.writeRelayUrls ?? [], 4))
+        : Promise.resolve(null),
     ]));
   const own = newestFrom(ndk, filter, NDKRelaySet.fromRelayUrls(ndk.explicitRelayUrls ?? [], ndk), {
     onEmpty: () => void (signal?.aborted || lookElsewhere()),
@@ -206,6 +208,20 @@ export async function findByPerson(
     own,
     own.then((event) => event ?? (signal?.aborted ? null : lookElsewhere())),
   ]);
+}
+
+/**
+ * A quoted note. The app's relays are asked the quick way first (cached, and several notes in one request); only when
+ * that comes back empty is every relay waited for, and the link's relay hints and the author's write relays asked.
+ */
+export async function findNote(
+  ndk: NDK,
+  id: string,
+  author?: string,
+  { hints, allowed }: Pick<FindOptions, 'hints' | 'allowed'> = {}
+): Promise<NDKEvent | null> {
+  const quick = await ndk.fetchEvent(id).catch(() => null);
+  return quick ?? findByPerson(ndk, { ids: [id] }, author, { hints, allowed });
 }
 
 /** The post at an address (an article, a listing, ...). */

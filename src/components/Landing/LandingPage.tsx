@@ -5,7 +5,8 @@ import { NDKEvent, NDKKind } from '@nostr-dev-kit/ndk';
 import { WavlakePlayer } from '../Music/WavlakePlayer';
 import { Navbar } from '../Shared/Navbar';
 import { fallbackOnce } from '../../lib/media/pictures';
-import { withNewest } from '../../lib/content/newest';
+import { NewestByAddress, withNewest } from '../../lib/content/newest';
+import { isLiveNow, withStream } from '../../lib/content/streams';
 import './LandingPage.css';
 import { getProfile, wantProfiles } from '../../hooks/profileCache';
 import { saveSnapshot, snapKey, snapshotEvents } from '../../lib/requests/snapshotNdk';
@@ -87,47 +88,14 @@ export const LandingPage = () => {
         setHasLoaded(true);
       });
 
+      const newest = new NewestByAddress();
       liveStreamSub.on('event', async (event: NDKEvent) => {
         if (!isMounted) return;
 
-        const statusTag = event.getMatchingTags('status')[0];
-        const status = statusTag ? statusTag[1].toLowerCase() : undefined;
-        const streamingTag = event.getMatchingTags('streaming')[0];
-
-        // Simple, clear live check
-        const isLive =
-          status === 'live' ||
-          status === 'broadcasting' ||
-          status === 'active' ||
-          (!status && !!streamingTag); // No status but has streaming URL
-
-        const isEnded = status === 'ended' || status === 'offline';
-
-        if (isEnded) {
-          // Remove this stream
-          setLiveStreams((prev) => prev.filter((e) => e.id !== event.id));
-          return;
-        }
-
-        if (!isLive) {
-          return; // Ignore non-live streams
-        }
-
-        // Add or update the stream
-        setLiveStreams((prev) => {
-          // Remove old version if exists
-          const filtered = prev.filter((e) => e.id !== event.id);
-          const updated = [...filtered, event];
-
-          // Sort: pinned first, then by time
-          updated.sort((a, b) => {
-            if (a.pubkey === PINNED_PUBKEY && b.pubkey !== PINNED_PUBKEY) return -1;
-            if (a.pubkey !== PINNED_PUBKEY && b.pubkey === PINNED_PUBKEY) return 1;
-            return (b.created_at || 0) - (a.created_at || 0);
-          });
-
-          return updated.slice(0, 100);
-        });
+        // Matched by author + d tag, newest copy only: an "ended" copy has a new id and may arrive first.
+        if (!newest.offer(event)) return;
+        setLiveStreams((prev) => withStream(prev, event, PINNED_PUBKEY).slice(0, 100));
+        if (!isLiveNow(event)) return;
 
         // Fetch profile for stream host
         const hostPubkey = event.getMatchingTags('p')[0]?.[1] || event.pubkey;

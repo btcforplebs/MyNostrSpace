@@ -1,8 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import NDK, { NDKEvent, NDKSubscriptionCacheUsage } from '@nostr-dev-kit/ndk';
 import type { NDKFilter } from '@nostr-dev-kit/ndk';
 import { FeedItem } from '../Shared/FeedItem';
 import { saveSnapshot, snapKey, snapshotEvents } from '../../lib/requests/snapshotNdk';
+
+/** Notes drawn at once; more are added as the reader nears the end. All of them was tens of thousands of elements. */
+const PAGE = 20;
 
 const newestFirst = (a: NDKEvent, b: NDKEvent) => (b.created_at || 0) - (a.created_at || 0);
 const feedSnap = (pubkey: string) => snapKey(`profile-feed:${pubkey}`);
@@ -19,10 +22,14 @@ export const ProfileFeed = ({
     hexPubkey ? snapshotEvents(ndk, feedSnap(hexPubkey)) : []
   );
   const [loading, setLoading] = useState(true);
+  const [shown, setShown] = useState(PAGE);
+  const endRef = useRef<HTMLDivElement>(null);
+  const more = shown < feed.length;
 
   useEffect(() => {
     if (!ndk || !hexPubkey) return;
     setLoading(true);
+    setShown(PAGE);
     const held = snapshotEvents(ndk, feedSnap(hexPubkey));
     setFeed(held);
 
@@ -71,6 +78,20 @@ export const ProfileFeed = ({
     if (hexPubkey && feed.length > 0) saveSnapshot(feedSnap(hexPubkey), feed.slice(0, 20));
   }, [feed, hexPubkey]);
 
+  // Watched afresh after every page: an end still in view after one page asks for the next.
+  useEffect(() => {
+    const end = endRef.current;
+    if (!end) return;
+    const watch = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setShown((n) => n + PAGE);
+      },
+      { rootMargin: '600px' }
+    );
+    watch.observe(end);
+    return () => watch.disconnect();
+  }, [shown, more]);
+
   if (loading && feed.length === 0) {
     return <div style={{ padding: '20px' }}>Loading Feed...</div>;
   }
@@ -81,9 +102,10 @@ export const ProfileFeed = ({
 
   return (
     <div className="profile-feed">
-      {feed.map((ev) => (
+      {feed.slice(0, shown).map((ev) => (
         <FeedItem key={ev.id} event={ev} />
       ))}
+      {more && <div ref={endRef} style={{ height: '1px' }} />}
     </div>
   );
 };

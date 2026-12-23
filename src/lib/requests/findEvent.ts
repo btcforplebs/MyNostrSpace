@@ -49,7 +49,8 @@ export const relaySetFrom = (urls: string[], ndk: NDK): NDKRelaySet | null => {
  * `onEvent` gets every copy as it arrives (any order), so a screen can paint the first one. With a `signal` the
  * lookup ends when it aborts, and one that found nothing goes on listening until then: a relay slower than `maxWait`
  * still gets its answer on screen. `follow` goes on listening after something was found too, for small events that
- * change while the page is open (a live stream).
+ * change while the page is open (a live stream). `enough` says when what was found will do (default: anything), for a
+ * filter that asks for several events at once.
  */
 export function newestFrom(
   ndk: NDK,
@@ -62,6 +63,7 @@ export function newestFrom(
     onEvent,
     signal,
     follow = false,
+    enough,
   }: {
     pool?: NDK['pool'];
     maxWait?: number;
@@ -69,12 +71,14 @@ export function newestFrom(
     onEvent?: (event: NDKEvent) => void;
     signal?: AbortSignal;
     follow?: boolean;
+    enough?: () => boolean;
   } = {}
 ): Promise<NDKEvent | null> {
   if (signal?.aborted) return Promise.resolve(null);
   return new Promise((resolve) => {
     const waiting = new Set([...relaySet.relays].map((r) => r.url));
     let newest: NDKEvent | null = null;
+    const willDo = enough ?? (() => newest !== null);
     let over = false;
     // closeOnEose off: with it, NDK ends the whole subscription on its own early rule.
     const sub = ndk.subscribe(
@@ -91,7 +95,7 @@ export function newestFrom(
       resolve(newest);
     };
     const watch = settleWatch(waiting.size, () => {
-      if (newest) finish();
+      if (willDo()) finish();
       else onEmpty?.();
     });
     const done = (url: string, how: 'answered' | 'failed') => {
@@ -113,7 +117,7 @@ export function newestFrom(
     sub.on('event', (event: NDKEvent) => {
       if (!newest || (event.created_at ?? 0) > (newest.created_at ?? 0)) newest = event;
       if (!signal?.aborted) onEvent?.(event);
-      if (watch.settled()) finish();
+      if (watch.settled() && willDo()) finish();
     });
     const eoseReceived = sub.eoseReceived.bind(sub);
     sub.eoseReceived = (relay: NDKRelay) => {
@@ -169,32 +173,48 @@ export interface FindOptions {
   onEvent?: (event: NDKEvent) => void;
   signal?: AbortSignal;
   follow?: boolean;
+  /** Ask the hints and the person's write relays even when the app's relays have it: theirs may be a newer copy. Each
+   *  copy goes to `onEvent`; the promise still resolves with the first one found. */
+  everywhere?: boolean;
 }
 
 /**
- * The newest event for `filter`, which `pubkey` wrote or is named in. The app's relays are asked first; only when they
+ * The newest event for `filter`, which `pubkey` (when known) wrote or is named in. The app's relays are asked first; only when they
  * don't have it are up to three relay hints and that person's write relays asked too. Null (the page's "not found")
  * comes only when every one of them has answered, failed or run out of time.
  */
 export async function findByPerson(
   ndk: NDK,
   filter: NDKFilter | NDKFilter[],
-  pubkey: string,
-  { hints = [], allowed = strangerRelays, onEvent, signal, follow }: FindOptions = {}
+  pubkey: string | undefined,
+  {
+    hints = [],
+    allowed = strangerRelays,
+    onEvent,
+    signal,
+    follow,
+    everywhere = false,
+  }: FindOptions = {}
 ): Promise<NDKEvent | null> {
   const on = (urls: string[], most: number) => {
     const elsewhere = allowed(urls).filter((url) => !isOwnRelay(ndk, url));
     const ask = askAside(ndk, elsewhere.slice(0, most));
     const only = (event: NDKEvent) => void (signal?.aborted || onEvent?.(event));
     return ask
-      ? newestFrom(ndk, filter, ask.relaySet, { pool: ask.pool, onEvent: only })
+      ? newestFrom(ndk, filter, ask.relaySet, {
+          pool: ask.pool,
+          onEvent: only,
+          ...(everywhere && { signal, follow }),
+        })
       : Promise.resolve(null);
   };
   let elsewhere: Promise<NDKEvent | null> | undefined;
   const lookElsewhere = () =>
     (elsewhere ??= firstFound([
       on(hints, 3),
-      relayListFor(ndk, pubkey).then((list) => on(list?.writeRelayUrls ?? [], 4)),
+      pubkey
+        ? relayListFor(ndk, pubkey).then((list) => on(list?.writeRelayUrls ?? [], 4))
+        : Promise.resolve(null),
     ]));
   const own = newestFrom(ndk, filter, NDKRelaySet.fromRelayUrls(ndk.explicitRelayUrls ?? [], ndk), {
     onEmpty: () => void (signal?.aborted || lookElsewhere()),
@@ -202,6 +222,7 @@ export async function findByPerson(
     signal,
     follow,
   });
+  if (everywhere) void own.then(() => void (signal?.aborted || lookElsewhere()));
   return firstFound([
     own,
     own.then((event) => event ?? (signal?.aborted ? null : lookElsewhere())),
@@ -212,11 +233,12 @@ export async function findByPerson(
 export const findAddress = (
   ndk: NDK,
   a: Address,
-  allowed?: FindOptions['allowed']
+  allowed?: FindOptions['allowed'],
+  opts: Pick<FindOptions, 'onEvent' | 'signal' | 'follow' | 'everywhere'> = {}
 ): Promise<NDKEvent | null> =>
   findByPerson(
     ndk,
     { kinds: [a.kind], authors: [a.pubkey], '#d': [a.identifier] } as NDKFilter,
     a.pubkey,
-    { hints: a.relays, allowed }
+    { hints: a.relays, allowed, ...opts }
   );

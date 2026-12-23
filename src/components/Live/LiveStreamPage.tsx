@@ -3,6 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { useNostr } from '../../context/NostrContext';
 import { NDKEvent, NDKKind, type NDKFilter, type NDKSubscription } from '@nostr-dev-kit/ndk';
 import { Navbar } from '../Shared/Navbar';
+import { Avatar } from '../Shared/Avatar';
 // ReactPlayer removed in favor of native hls.js implementation
 import Hls from 'hls.js';
 import { ChatMessage } from './ChatMessage';
@@ -369,10 +370,11 @@ export const LiveStreamPage = () => {
               <h3>{streamerProfile?.name || streamerProfile?.display_name || 'Broadcaster'}</h3>
               <div className="profile-pic">
                 <Link to={`/p/${pubkey}`}>
-                  <img
-                    src={streamerProfile?.picture || `https://robohash.org/${pubkey}`}
-                    alt="Streamer"
-                  />
+                  {streamerProfile?.picture ? (
+                    <img src={streamerProfile.picture} alt="Streamer" />
+                  ) : (
+                    <Avatar pubkey={pubkey} size={100} style={{ margin: '0 auto' }} />
+                  )}
                 </Link>
               </div>
               <div className="profile-details">

@@ -2,20 +2,27 @@ import { useEffect, useState } from 'react';
 import { NDKEvent } from '@nostr-dev-kit/ndk';
 import { useNavigate } from 'react-router-dom';
 import { useNostr } from '../../context/NostrContext';
+import { findNote } from '../../lib/requests/findNote';
 import { AttachedMedia, RichTextRenderer } from './RichTextRenderer';
 
 interface EmbeddedNoteProps {
   id: string;
+  /** Relays the link names, and who wrote the note, when the link says so. */
+  relays?: string[];
+  author?: string;
   depth?: number;
 }
 
-export const EmbeddedNote = ({ id, depth = 0 }: EmbeddedNoteProps) => {
+export const EmbeddedNote = ({ id, relays, author, depth = 0 }: EmbeddedNoteProps) => {
   const { ndk } = useNostr();
   const navigate = useNavigate();
   const [event, setEvent] = useState<NDKEvent | null>(null);
   const [loading, setLoading] = useState(true);
   // Bumped when the author profile resolves, to re-render with the real name.
   const [, forceRender] = useState(0);
+
+  // As text: the renderer decodes the link into a new array on every draw.
+  const hints = (relays ?? []).join(' ');
 
   useEffect(() => {
     if (!ndk || !id || id === 'undefined') return;
@@ -24,8 +31,11 @@ export const EmbeddedNote = ({ id, depth = 0 }: EmbeddedNoteProps) => {
     setLoading(true);
 
     let isMounted = true;
-    ndk
-      .fetchEvent(id)
+    const page = new AbortController();
+    findNote(ndk, id, author, {
+      hints: hints ? hints.split(' ') : [],
+      signal: page.signal,
+    })
       .then((e) => {
         if (!isMounted) return;
         if (e) {
@@ -44,8 +54,9 @@ export const EmbeddedNote = ({ id, depth = 0 }: EmbeddedNoteProps) => {
 
     return () => {
       isMounted = false;
+      page.abort();
     };
-  }, [ndk, id]);
+  }, [ndk, id, author, hints]);
 
   if (loading)
     return (

@@ -3,16 +3,8 @@ import { useParams, Link } from 'react-router-dom';
 import { Navbar } from '../Shared/Navbar';
 import { fallbackOnce } from '../../lib/media/pictures';
 import { WavlakePlayer } from './WavlakePlayer';
+import { artistTracks, type WavlakeTrack } from '../../lib/music/artistTracks';
 import './MusicPage.css';
-
-interface WavlakeTrack {
-  id: string;
-  title: string;
-  artist: string;
-  albumArtUrl: string;
-  url: string; // Embed URL or media URL
-  link: string; // Wavlake page link
-}
 
 interface ArtistData {
   id: string;
@@ -28,71 +20,69 @@ export const ArtistPage = () => {
   const [artist, setArtist] = useState<ArtistData | null>(null);
   const [tracks, setTracks] = useState<WavlakeTrack[]>([]);
   const [loading, setLoading] = useState(true);
-  const [currentTrackIndex, setCurrentTrackIndex] = useState(0);
+  // By id: albums land in any order, and one landing above the playing track moves its place in the list.
+  const [currentTrackId, setCurrentTrackId] = useState<string | null>(null);
   const [shouldAutoplay, setShouldAutoplay] = useState(false);
 
   useEffect(() => {
-    const fetchArtist = async () => {
-      try {
-        const res = await fetch(`https://wavlake.com/api/v1/content/artist/${artistId}`);
-        if (!res.ok) throw new Error('Failed to fetch artist');
-        const data = await res.json();
-        setArtist(data);
-
-        let allTracks: WavlakeTrack[] = [];
-
-        // Wavlake Artist API often embeds a few tracks in data.tracks,
-        // but detailed info usually comes through data.albums
-        if (data.albums && Array.isArray(data.albums)) {
-          // Fetch full album data for each to get tracks
-          const albumPromises = data.albums.map((album: any) =>
-            fetch(`https://wavlake.com/api/v1/content/album/${album.id}`).then((r) => r.json())
-          );
-
-          const fullAlbums = await Promise.all(albumPromises);
-          fullAlbums.forEach((fullAlbum: any) => {
-            if (fullAlbum.tracks && Array.isArray(fullAlbum.tracks)) {
-              const formatted = fullAlbum.tracks.map((item: any) => ({
-                id: item.id,
-                title: item.title,
-                artist: data.name,
-                albumArtUrl: item.albumArtUrl || fullAlbum.albumArtUrl || data.artistArtUrl,
-                url: `https://embed.wavlake.com/track/${item.id}`,
-                link: item.url || `https://wavlake.com/track/${item.id}`,
-              }));
-              allTracks = [...allTracks, ...formatted];
-            }
-          });
-        } else if (data.tracks && Array.isArray(data.tracks)) {
-          // Fallback to top-level tracks if no albums
-          allTracks = data.tracks.map((item: any) => ({
-            id: item.id,
-            title: item.title,
-            artist: data.name,
-            albumArtUrl: item.albumArtUrl || data.artistArtUrl,
-            url: `https://embed.wavlake.com/track/${item.id}`,
-            link: item.url || `https://wavlake.com/track/${item.id}`,
-          }));
-        }
-
-        // Deduplicate tracks by ID just in case
-        const uniqueTracks = allTracks.filter(
-          (track, index, self) => index === self.findIndex((t) => t.id === track.id)
-        );
-
-        setTracks(uniqueTracks);
-      } catch (err) {
-        console.error('Failed to fetch artist', err);
-      } finally {
-        setLoading(false);
-      }
+    if (!artistId) return;
+    const page = new AbortController();
+    const get = async (path: string) => {
+      const res = await fetch(`https://wavlake.com/api/v1/content/${path}`, {
+        signal: page.signal,
+      });
+      if (!res.ok) throw new Error(`Wavlake answered ${res.status} for ${path}`);
+      return res.json();
+    };
+    const show = (list: WavlakeTrack[]) => {
+      if (page.signal.aborted) return;
+      setTracks(list);
+      // The first track shown stays the one in the player.
+      setCurrentTrackId((id) => id ?? list[0]?.id ?? null);
+      if (list.length > 0) setLoading(false);
     };
 
-    if (artistId) fetchArtist();
+    const fetchArtist = async () => {
+      const data = await get(`artist/${artistId}`);
+      if (page.signal.aborted) return;
+      setArtist(data);
+      if (!Array.isArray(data.albums)) return show(artistTracks(data));
+      // Each album's tracks show as it arrives, in the artist's own album order; one that fails is left out.
+      const albums: unknown[] = data.albums.map(() => null);
+      await Promise.all(
+        data.albums.map(async (album: { id: string }, i: number) => {
+          try {
+            albums[i] = await get(`album/${album.id}`);
+            show(artistTracks(data, albums));
+          } catch (err) {
+            if (!page.signal.aborted) console.warn('Failed to fetch album', album.id, err);
+          }
+        })
+      );
+    };
+
+    setLoading(true);
+    setArtist(null);
+    setTracks([]);
+    setCurrentTrackId(null);
+    setShouldAutoplay(false);
+    fetchArtist()
+      .catch((err) => {
+        if (!page.signal.aborted) console.error('Failed to fetch artist', err);
+      })
+      .then(() => {
+        if (!page.signal.aborted) setLoading(false);
+      });
+    return () => page.abort();
   }, [artistId]);
 
+  const currentTrackIndex = Math.max(
+    0,
+    tracks.findIndex((t) => t.id === currentTrackId)
+  );
+
   const handleTrackSelect = (index: number) => {
-    setCurrentTrackIndex(index);
+    setCurrentTrackId(tracks[index].id);
     setShouldAutoplay(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -153,7 +143,7 @@ export const ArtistPage = () => {
               <WavlakePlayer
                 tracks={tracks}
                 currentTrackIndex={currentTrackIndex}
-                onTrackSelect={setCurrentTrackIndex}
+                onTrackSelect={(index) => setCurrentTrackId(tracks[index].id)}
                 hidePlaylist={true}
                 autoplay={shouldAutoplay}
               />

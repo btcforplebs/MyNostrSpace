@@ -7,6 +7,7 @@ import {
   RELAY_CONFIG,
   filterRelays,
   isDeadRelay,
+  relayAddress,
   ALL_INITIAL_RELAYS,
   APP_RELAYS,
 } from '../src/utils/relay.ts';
@@ -20,9 +21,9 @@ const walk = (dir: string): string[] =>
 /** Places a wss:// literal may stay: the config itself, comments/hints about the scheme, and Phase 0's frozen guard. */
 const ALLOWED = new Map([
   ['src/config/relays.json', Infinity],
-  ['src/utils/relay.ts', 3], // the comment saying so + the ws:// on-https check
+  ['src/utils/relay.ts', 5], // the comment saying so, the ws:// on-https check, the scheme added to a typed address
   ['src/utils/listSafety.ts', 1], // INDEX_RELAY, Phase 0 guard (left untouched)
-  ['src/components/Settings/SettingsPage.tsx', 4], // wss:// / ws:// scheme check + placeholder for a typed address
+  ['src/components/Settings/SettingsPage.tsx', 2], // placeholder and hint for a typed address
   ['src/components/Relays/RelaysPage.tsx', 1], // placeholder for a typed relay address
   ['src/lib/paper/relayUrl.ts', 1], // the scheme added to a bare host typed on the Relays page
 ]);
@@ -97,4 +98,26 @@ test('server.js and the app read the same file', () => {
   assert.match(server, /RELAY_CONFIG\.serverPreview/);
   const docker = readFileSync(join(ROOT, 'Dockerfile'), 'utf8');
   assert.match(docker, /src\/config\/relays\.json/);
+});
+
+test('Settings adds only what is a relay address', () => {
+  for (const ok of [
+    'wss://relay.example.com',
+    'wss://relay.example.com/inbox?x=1',
+    'ws://192.168.1.5:7777',
+    'ws://[fd00::1]:7777',
+    'wss://my_box.local',
+  ])
+    assert.equal(relayAddress(` ${ok} `), ok);
+  assert.equal(relayAddress('relay.example.com'), 'wss://relay.example.com');
+  for (const bad of [
+    'wss://not a url!!',
+    'wss://foo!!',
+    'not a url',
+    '',
+    'wss://',
+    'https://relay.example.com',
+    'wss://a@b.com',
+  ])
+    assert.equal(relayAddress(bad), null, bad);
 });

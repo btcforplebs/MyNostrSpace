@@ -15,6 +15,7 @@
   border-top: none;
   font-family: var(--myspace-font-family);
   box-shadow: none;
+  overflow-wrap: anywhere;
   /* Shadow handled by wrapper if needed, or keep local */
 }
 

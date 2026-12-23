@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { recipientKey } from '../../lib/badges/badgeRules';
 import { useNostr } from '../../context/NostrContext';
 import { NDKEvent } from '@nostr-dev-kit/ndk';
 import { fetchEventsSettled } from '../../lib/relays/fetchSettled';
@@ -32,6 +33,9 @@ export const AwardBadgeModal = ({
   const [recipientName, setRecipientName] = useState<string>('');
   const [recipientInput, setRecipientInput] = useState<string>(recipientPubkey || '');
   const [resolvedPubkey, setResolvedPubkey] = useState<string>(recipientPubkey || '');
+
+  /** The key typed last: a slower name lookup for an earlier one is dropped. */
+  const typedRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!ndk || !loggedInUser) return;
@@ -88,15 +92,17 @@ export const AwardBadgeModal = ({
 
   const handleRecipientChange = async (val: string) => {
     setRecipientInput(val);
-    if (val.length >= 64) {
-      setResolvedPubkey(val);
-      // try to fetch name
-      try {
-        const profile = await ndk?.getUser({ pubkey: val }).fetchProfile();
-        setRecipientName(profile?.name || profile?.displayName || val.slice(0, 8));
-      } catch {
-        setRecipientName(val.slice(0, 8));
-      }
+    const pubkey = recipientKey(val);
+    typedRef.current = pubkey;
+    setResolvedPubkey(pubkey ?? ''); // what is typed now, never the key typed before it
+    setRecipientName(pubkey ? pubkey.slice(0, 8) : '');
+    if (!pubkey) return;
+    try {
+      const profile = await ndk?.getUser({ pubkey }).fetchProfile();
+      const name = profile?.name || profile?.displayName;
+      if (name && typedRef.current === pubkey) setRecipientName(name);
+    } catch {
+      /* the short key stays */
     }
   };
 
@@ -139,12 +145,17 @@ export const AwardBadgeModal = ({
             <input
               type="text"
               className="nostr-input"
-              placeholder="hex pubkey..."
+              placeholder="npub or hex pubkey..."
               value={recipientInput}
               onChange={(e) => handleRecipientChange(e.target.value)}
               disabled={!!recipientPubkey}
             />
           </label>
+          {recipientInput.trim() && !resolvedPubkey && (
+            <p role="alert" style={{ fontSize: '9pt', marginTop: '5px', color: '#c33' }}>
+              That isn't a complete npub or hex key.
+            </p>
+          )}
           {recipientName && (
             <p style={{ fontSize: '9pt', marginTop: '5px' }}>
               Awarding to: <b>{recipientName}</b>

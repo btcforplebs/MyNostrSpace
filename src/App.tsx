@@ -6,6 +6,9 @@ import { useNostr } from './context/NostrContext';
 import { HelmetProvider } from 'react-helmet-async';
 import { LightboxProvider } from './context/LightboxContext';
 import { Lightbox } from './components/Shared/Lightbox';
+const NotFound = lazy(() =>
+  import('./components/Shared/NotFound').then((m) => ({ default: m.NotFound }))
+);
 const ProfilePage = lazy(() => import('./components/Profile/ProfilePage'));
 const LayoutEditor = lazy(() =>
   import('./components/Customization/LayoutEditor').then((m) => ({ default: m.LayoutEditor }))
@@ -231,6 +234,15 @@ function App() {
                   <Route path="/room/:pubkey/:identifier" element={<RoomPage />} />
                   <Route path="/games" element={<GamesPage />} />
                   <Route path="/game/:gameId" element={<GamePlayerPage />} />
+                  <Route
+                    path="*"
+                    element={
+                      <NotFound
+                        title="Page Not Found"
+                        text="There is nothing at this address. The link may be old or mistyped."
+                      />
+                    }
+                  />
                 </Routes>
               </Suspense>
             </ErrorBoundary>

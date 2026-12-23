@@ -5,6 +5,7 @@ import { useNostr } from '../context/NostrContext';
 import { accountKey } from '../lib/account/session';
 import {
   loadedFrom,
+  replaces,
   TOP8_D,
   TOP8_KIND,
   top8People,
@@ -125,11 +126,17 @@ export const useTop8 = (pubkey?: string) => {
       .then((event: NDKEvent | null) => {
         if (runRef.current !== run) return;
         answered = true;
+        const from = loadedFrom(event);
+        if (event && held?.from && from && replaces(held.from, from)) {
+          // The relay holding the newest isn't answering: what this browser has is newer, so it stays.
+          setStatus('loaded');
+          return;
+        }
         if (event) {
           const list = top8People(event.tags);
           show(list, run);
-          setLoaded(loadedFrom(event));
-          keepHeld(viewer, owner, list, loadedFrom(event));
+          setLoaded(from);
+          keepHeld(viewer, owner, list, from);
         } else if (!held) {
           // "None" from NDK may also be relays that never answered; a save re-reads and refuses then.
           show([], run);

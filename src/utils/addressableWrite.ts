@@ -5,6 +5,7 @@
 import { NDKEvent, NDKRelaySet, type NDKKind } from '@nostr-dev-kit/ndk';
 import type NDK from '@nostr-dev-kit/ndk';
 import {
+  listName,
   ListNotSaved,
   nextCreatedAt,
   readRefusal,
@@ -28,17 +29,22 @@ export interface AddressableSave {
 /**
  * The account's own copy as its relays hold it now, for a page to fill its form from. `loaded` is set only when
  * enough of the account's own relays really answered (the same rule a save uses), so a page that keeps Save off
- * without it can't save over a list it never saw. Otherwise `refusal` says why; `event` may still be shown.
+ * without it can't save over a list it never saw. Otherwise `refusal` says why; `event` may still be shown. `missed`
+ * is set beside `loaded` when some of the account's relays didn't answer: one of them may hold a newer copy.
  */
 export async function loadOwnAddressable(
   ndk: NDK,
   pubkey: string,
   { kind, d, ask }: { kind: number; d?: string; ask?: AskRelay }
-): Promise<{ loaded?: Loaded; event?: ListEvent; refusal?: Refusal }> {
+): Promise<{ loaded?: Loaded; event?: ListEvent; refusal?: Refusal; missed?: string }> {
   const { read } = await readOwnList(pubkey, kind, { ask, lookup: [...ndk.explicitRelayUrls], d });
   const refusal = readRefusal(kind, read);
   if (refusal) return { event: read.base, refusal };
-  return { event: read.base, loaded: loadedFrom(read.base) };
+  const missed =
+    read.answered < read.asked
+      ? `Only ${read.answered} of your ${read.asked} relays answered, so this may be an older copy of your ${listName(kind)}. Check it before you save.`
+      : undefined;
+  return { event: read.base, loaded: loadedFrom(read.base), missed };
 }
 
 /**

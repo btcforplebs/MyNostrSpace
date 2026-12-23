@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useNostr } from '../../context/NostrContext';
 import { type NDKFilter, NDKEvent, NDKSubscriptionCacheUsage } from '@nostr-dev-kit/ndk';
 import { Navbar } from '../Shared/Navbar';
+import { Avatar } from '../Shared/Avatar';
 import { SEO } from '../Shared/SEO';
 import { useCustomLayout } from '../../hooks/useCustomLayout';
 import { BlogEditor } from '../Home/BlogEditor';
@@ -209,12 +210,10 @@ export const BlogsPage = () => {
                 <div key={article.id} className="bp-card">
                   <div className="bp-card-left">
                     <Link to={`/p/${article.pubkey}`}>
-                      <img
-                        src={
-                          article.authorProfile?.picture ||
-                          `https://robohash.org/${article.pubkey}?set=set4`
-                        }
-                        alt={article.authorProfile?.name}
+                      <Avatar
+                        pubkey={article.pubkey}
+                        src={article.authorProfile?.picture}
+                        size={70}
                         className="bp-author-pic"
                       />
                     </Link>

@@ -12,6 +12,7 @@ import {
   LAYOUT_KIND,
   loadedFrom,
   MEDIA_SERVERS_KIND,
+  replaces,
   TOP8_D,
   TOP8_KIND,
   type Loaded,
@@ -106,4 +107,13 @@ test('copies made in the same second: the lower id is the newer one', () => {
   assert.equal(code('a', 'b'), 'changed');
   assert.equal(code('b', 'a'), 'older');
   assert.equal(code('a', 'a'), undefined);
+});
+
+test('a page load keeps the held copy only when it is newer than the one the relays answered with', () => {
+  const held = { id: 'b', created_at: NOW };
+  assert.equal(replaces(held, { id: 'a', created_at: NOW - 1 }), true);
+  assert.equal(replaces(held, { id: 'c', created_at: NOW }), true);
+  assert.equal(replaces(held, { id: 'a', created_at: NOW }), false);
+  assert.equal(replaces(held, held), false);
+  assert.equal(replaces(held, { id: 'c', created_at: NOW + 1 }), false);
 });

@@ -152,6 +152,8 @@ test('public/robots.txt is what the server sends, and names exactly the allowed 
 test('every route the app has is classified, none falls through to 404', () => {
   const app = readFileSync(join(ROOT, 'src', 'App.tsx'), 'utf8');
   const paths = [...app.matchAll(/<Route\s+path="([^"]+)"/g)].map((m) => m[1]);
+  // Everything else is the app's own "Page Not Found", which the server answers 404 too.
+  assert.equal(paths.splice(paths.indexOf('*'), 1)[0], '*');
   assert.ok(paths.length >= 30, `found ${paths.length} routes`);
   const sample: Record<string, string> = {
     pubkey: NPUB,

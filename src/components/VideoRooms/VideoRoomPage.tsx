@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useNostr } from '../../context/NostrContext';
 import { NDKEvent, NDKKind, NDKRelaySet, type NDKFilter } from '@nostr-dev-kit/ndk';
 import { Navbar } from '../Shared/Navbar';
+import { Avatar } from '../Shared/Avatar';
 import { publishWithDiscovery } from '../../utils/publishWithDiscovery';
 import './VideoRoomPage.css';
 import { APP_RELAYS } from '../../utils/relay';
@@ -251,7 +252,11 @@ export const VideoRoomPage = () => {
             <div className="profile-box">
               <h3>{hostProfile?.name || 'Host'}</h3>
               <div className="profile-pic">
-                <img src={hostProfile?.picture || `https://robohash.org/${pubkey}`} alt="Host" />
+                {hostProfile?.picture ? (
+                  <img src={hostProfile.picture} alt="Host" />
+                ) : (
+                  <Avatar pubkey={pubkey} style={{ width: '100%', height: '100%' }} />
+                )}
               </div>
               <div className="contact-links">
                 <Link to={`/p/${pubkey}`}>View Profile</Link>

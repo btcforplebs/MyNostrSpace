@@ -213,9 +213,12 @@ export function useFeedSubscription(
           const batch = eventBuffer;
           eventBuffer = [];
           if (hasReceivedEose) {
+            // The user's own new post shows at once; other people's wait behind the "new posts" banner.
+            const mine = batch.filter((e) => e.pubkey === user.pubkey);
+            if (mine.length) setFeed((prev) => dedupAndSortFeed(mine, prev));
             setPendingPosts((prev) => {
               const feedIds = new Set(feedRef.current.map((e) => e.id));
-              const trulyNew = batch.filter((e) => !feedIds.has(e.id));
+              const trulyNew = batch.filter((e) => e.pubkey !== user.pubkey && !feedIds.has(e.id));
               if (trulyNew.length === 0) return prev;
               return dedupAndSortFeed(trulyNew, prev);
             });

@@ -1,5 +1,5 @@
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useProfile } from '../../hooks/useProfile';
 import { useTop8 } from '../../hooks/useTop8';
 import { nameOf } from '../../hooks/profileCache';
@@ -12,6 +12,7 @@ import { useNostr } from '../../context/NostrContext';
 import { WavlakePlayer } from '../Music/WavlakePlayer';
 import { ContactBox } from './ContactBox';
 import { Navbar } from '../Shared/Navbar';
+import { NotFound } from '../Shared/NotFound';
 import { RichTextRenderer } from '../Shared/RichTextRenderer';
 import { SEO } from '../Shared/SEO';
 import { useLightbox } from '../../context/LightboxContext';
@@ -68,6 +69,17 @@ const ProfilePage = () => {
 
   // Tab State
   const [activeTab, setActiveTab] = useState('home');
+  // "Last Login" is the newest post seen from this person; left out until one is. A post dated ahead doesn't count.
+  const [lastSeen, setLastSeen] = useState<{ pubkey: string; at: number } | null>(null);
+  const sawPost = useCallback(
+    (at: number) => {
+      if (!hexPubkey || !at || at > Date.now() / 1000 + 60) return;
+      setLastSeen((was) =>
+        was?.pubkey === hexPubkey && was.at >= at ? was : { pubkey: hexPubkey, at }
+      );
+    },
+    [hexPubkey]
+  );
   const [hasPhotos, setHasPhotos] = useState(false);
   const [hasVideos, setHasVideos] = useState(false);
   const [hasRecipes, setHasRecipes] = useState(false);
@@ -156,7 +168,15 @@ const ProfilePage = () => {
     );
   }
 
-  if (hexPubkey && isBlockedUser(hexPubkey)) {
+  if (!hexPubkey)
+    return (
+      <NotFound
+        title="Profile Not Found"
+        text={`We couldn't find anyone called "${identifier}". Check the spelling, or search for them.`}
+      />
+    );
+
+  if (isBlockedUser(hexPubkey)) {
     return (
       <div className="profile-container">
         <Navbar />
@@ -309,9 +329,11 @@ const ProfilePage = () => {
                     {profile.nip05}
                   </div>
                 )}
-                <div className="last-login" style={{ fontSize: '8pt', margin: '10px 0' }}>
-                  Last Login: {new Date().toLocaleDateString()}
-                </div>
+                {lastSeen?.pubkey === hexPubkey && (
+                  <div className="last-login" style={{ fontSize: '8pt', margin: '10px 0' }}>
+                    Last Login: {new Date(lastSeen.at * 1000).toLocaleDateString()}
+                  </div>
+                )}
                 <div
                   className="user-stats-clickable"
                   style={{
@@ -560,13 +582,13 @@ const ProfilePage = () => {
                   <CommentWall pubkey={hexPubkey || ''} />
                 </div>
 
-                <ProfileFeed ndk={ndk} pubkey={hexPubkey || ''} />
+                <ProfileFeed ndk={ndk} pubkey={hexPubkey || ''} onSeen={sawPost} />
               </>
             )}
 
             {activeTab === 'notes' && (
               <div className="profile-section-tab" style={{ padding: '10px' }}>
-                <ProfileFeed ndk={ndk} pubkey={hexPubkey || ''} />
+                <ProfileFeed ndk={ndk} pubkey={hexPubkey || ''} onSeen={sawPost} />
               </div>
             )}
 

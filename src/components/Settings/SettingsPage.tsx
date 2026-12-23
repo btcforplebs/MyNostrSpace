@@ -11,7 +11,7 @@ import {
 } from '../../utils/addressable';
 import { loadOwnAddressable, saveOwnAddressable } from '../../utils/addressableWrite';
 import { ListNotSaved } from '../../utils/listSafety';
-import { isOnion, APP_RELAYS } from '../../utils/relay';
+import { isOnion, APP_RELAYS, relayAddress } from '../../utils/relay';
 
 export const SettingsPage = () => {
   const { relays, updateRelays, ndk, user } = useNostr();
@@ -41,14 +41,14 @@ export const SettingsPage = () => {
       if (!over && !checked && servers.length) setBlossomServers(servers);
     });
     loadOwnAddressable(ndk, pubkey, { kind: MEDIA_SERVERS_KIND })
-      .then(({ loaded, event, refusal }) => {
+      .then(({ loaded, event, refusal, missed }) => {
         if (over) return;
         if (event || !refusal) {
           checked = true;
           setBlossomServers(mediaServersOf(event?.tags));
         }
         setLoadedServers(loaded);
-        if (refusal) setServersProblem(refusal.text);
+        setServersProblem(refusal?.text ?? missed ?? '');
       })
       .catch((e) => {
         console.error('Failed to load media servers:', e);
@@ -61,13 +61,15 @@ export const SettingsPage = () => {
 
   const handleAddRelay = () => {
     if (!newRelay) return;
-    let url = newRelay.trim();
-    if (!url.startsWith('wss://') && !url.startsWith('ws://')) {
-      url = 'wss://' + url;
-    }
-
-    if (isOnion(url)) {
+    if (isOnion(newRelay)) {
       alert('Onion relays are not supported for performance reasons.');
+      return;
+    }
+    const url = relayAddress(newRelay);
+    if (!url) {
+      alert(
+        `"${newRelay.trim()}" isn't a relay address. It should look like wss://relay.example.com`
+      );
       return;
     }
 

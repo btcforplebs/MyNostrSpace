@@ -34,6 +34,7 @@ import { forgetAccount, onSignedOutElsewhere } from '../lib/account/session';
 import { accountEvents } from '../lib/account/accountBoot';
 import { installEventVerifier } from '../lib/verify/ndkVerify';
 
+import { dropWaitingSnapshots } from '../lib/requests/snapshotNdk';
 import { clearAllMessages } from '../services/messageCache';
 
 const NostrContext = createContext<NostrContextType | undefined>(undefined);
@@ -268,6 +269,7 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
     ndk.signer = undefined;
     setSignerReady(false);
     setUser(null);
+    dropWaitingSnapshots();
     // The session keys (removing them is also what tells this app's other tabs to reload), the signer keys incl.
     // the NIP-46 client secret (else the bunker session survives logout), and every key of the account.
     forgetAccount(pubkey, localStorage);
@@ -287,6 +289,7 @@ export const NostrProvider = ({ children }: { children: ReactNode }) => {
       () => {
         ndk.signer = undefined;
         setSignerReady(false);
+        dropWaitingSnapshots();
         clearAllMessages()
           .catch(() => {})
           .finally(() => window.location.reload());

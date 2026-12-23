@@ -2,6 +2,7 @@ import { useParams, Link } from 'react-router-dom';
 import { useFriends } from '../../hooks/useFriends';
 import { useProfile } from '../../hooks/useProfile';
 import { Navbar } from '../Shared/Navbar';
+import { NotFound } from '../Shared/NotFound';
 import { useEffect, useState } from 'react';
 import { NDKUser } from '@nostr-dev-kit/ndk';
 import { useResolvedPubkey } from '../../hooks/useResolvedPubkey';
@@ -40,6 +41,14 @@ const FriendsPage = () => {
     };
     loadPage();
   }, [friendPubkeys, currentPage, fetchProfiles]);
+
+  if (!resolving && !hexPubkey)
+    return (
+      <NotFound
+        title="Profile Not Found"
+        text={`We couldn't find anyone called "${identifier}". Check the spelling, or search for them.`}
+      />
+    );
 
   if (resolving || friendsLoading) {
     return (

@@ -11,6 +11,7 @@ import {
   newestFrom,
   strangerRelays,
 } from '../src/lib/requests/findEvent.ts';
+import { findNote } from '../src/lib/requests/findNote.ts';
 import { fakeRelay, type FakeRelay } from './support/fakeRelay.ts';
 
 const sk = generateSecretKey();
@@ -142,7 +143,9 @@ test('the blog page shows the article before the author profile lands, and drops
     'utf8'
   );
   assert.ok(page.indexOf('setLoading(false)') < page.indexOf('fetchProfile()'));
-  assert.match(page, /if \(cancelled\) return;/);
+  // Leaving the page (or opening another article) ends the lookup; findAddress hands nothing over after that.
+  assert.match(page, /return \(\) => page\.abort\(\);/);
+  assert.match(page, /signal: page\.signal/);
 });
 
 const follows = (n: number, created_at = 1700000000) =>
@@ -229,4 +232,60 @@ test("the mention box and the Follow button don't fetch a contact list with the 
     readFileSync(join(import.meta.dirname, '../src/components', p), 'utf8');
   assert.match(src('Shared/MentionInput.tsx'), /useFriends\(used \? user\?\.pubkey : undefined\)/);
   assert.match(src('Profile/ContactBox.tsx'), /useFriends\(\)/);
+});
+
+const quoted = finalizeEvent({ kind: 1, created_at: 1700000000, tags: [], content: 'quoted' }, sk);
+
+test("a quoted note only on the link's relay, or only on its author's, is found", async () => {
+  const away = await fakeRelay([quoted]);
+  const list = finalizeEvent(
+    { kind: 10002, created_at: 1700000000, tags: [['r', away.url]], content: '' },
+    sk
+  );
+  await fresh([await fakeRelay(), await fakeRelay()], await fakeRelay([list]), async (ndk) => {
+    const hinted = await findNote(ndk, quoted.id, undefined, { hints: [away.url], allowed: local });
+    assert.equal(hinted?.content, 'quoted');
+    assert.equal((await findNote(ndk, quoted.id, pubkey, { allowed: local }))?.content, 'quoted');
+    // Nothing to go on: not found, not a hang. A hint on a private address is never asked.
+    const asked = () => away.received.filter((m) => m[0] === 'REQ').length;
+    const before = asked();
+    assert.equal(await findNote(ndk, 'f'.repeat(64)), null);
+    assert.equal(await findNote(ndk, 'f'.repeat(64), undefined, { hints: [away.url] }), null);
+    assert.equal(asked(), before);
+  });
+  await away.close();
+});
+
+test('an article edited since: the newer copy still arrives from a slow relay or only the author’s own', async () => {
+  for (const where of ['slow', 'own'] as const) {
+    const old = article('old');
+    const edited = article('edited', 1700000500);
+    const away = await fakeRelay(where === 'own' ? [edited] : []);
+    const list = finalizeEvent(
+      { kind: 10002, created_at: 1700000000, tags: [['r', away.url]], content: '' },
+      sk
+    );
+    const relays = [
+      await fakeRelay([old]),
+      await fakeRelay([old]),
+      await fakeRelay([old]),
+      await fakeRelay(where === 'slow' ? [edited] : [old], 'normal', where === 'slow' ? 2500 : 0),
+    ];
+    await fresh(relays, await fakeRelay([list]), async (ndk) => {
+      const page = new AbortController();
+      const seen: string[] = [];
+      const first = await findAddress(ndk, ADDRESS, local, {
+        onEvent: (e) => seen.push(e.content),
+        signal: page.signal,
+        follow: true,
+        everywhere: true,
+      });
+      assert.equal(first?.content, 'old'); // shown at once, not after the slowest relay
+      for (let i = 0; i < 80 && !seen.includes('edited'); i++)
+        await new Promise((r) => setTimeout(r, 50));
+      assert.ok(seen.includes('edited'), where);
+      page.abort();
+    });
+    await away.close();
+  }
 });

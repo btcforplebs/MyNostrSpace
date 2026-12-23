@@ -8,6 +8,20 @@ export const isOnion = (url: string): boolean => {
   return url.toLowerCase().includes('.onion');
 };
 
+/** The ws(s) address in what someone typed (wss:// added to a bare host); null when it isn't one. */
+export function relayAddress(typed: string): string | null {
+  const raw = typed.trim();
+  const url = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `wss://${raw}`;
+  try {
+    const { protocol, hostname, username } = new URL(url);
+    // Browsers take a host like "foo!!"; a relay's is a name, an IPv4 or a bracketed IPv6.
+    const host = /^(\[[0-9a-f:.]+\]|[\p{L}\p{N}_-]+(\.[\p{L}\p{N}_-]+)*\.?)$/iu.test(hostname);
+    return /^wss?:$/.test(protocol) && host && !username && !/\s/.test(raw) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 const hostOf = (url: string) => {
   try {
     return new URL(url).hostname.toLowerCase();
@@ -20,6 +34,11 @@ const hostOf = (url: string) => {
 export const DEAD_RELAY_HOSTS = new Set(config.deadHosts.map((h) => h.toLowerCase()));
 export const isDeadRelay = (url: string) => DEAD_RELAY_HOSTS.has(hostOf(url));
 
+/** Hosts the app keeps out of its own pool (blockedHostParts). The host is looked at as a browser reads it too: other
+ *  spellings of a dot or a letter open the same relay. */
+export const isBlockedRelay = (url: string) =>
+  config.blockedHostParts.some((b) => url.toLowerCase().includes(b) || hostOf(url).includes(b));
+
 /** Drops blocked, dead and (on an https page) plain ws:// relays from a list the app will connect to. */
 export const filterRelays = (relays: string[]): string[] => {
   const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
@@ -27,8 +46,7 @@ export const filterRelays = (relays: string[]): string[] => {
   return relays.filter((r) => {
     const lower = r.toLowerCase();
     const isInsecureWs = isHttps && lower.startsWith('ws://');
-    const isBlacklisted = config.blockedHostParts.some((b) => lower.includes(b));
-    return !isInsecureWs && !isBlacklisted && !isDeadRelay(r);
+    return !isInsecureWs && !isBlockedRelay(r) && !isDeadRelay(r);
   });
 };
 

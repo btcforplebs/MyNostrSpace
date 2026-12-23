@@ -7,6 +7,7 @@ import { useProfile } from '../../hooks/useProfile';
 import { addressFromNaddr, addressPath } from '../../lib/content/addressLink';
 import { fencedLines, markdownImageParts } from '../../lib/content/markdownImages';
 import { inlineParts, markdownBlock } from '../../lib/content/markdownText';
+import { videoEmbed } from '../../lib/content/profileVideos';
 import { attachedMedia, hasHiddenWord, linkKind } from '../../lib/content/noteMedia';
 
 // A quoted song (kind 36787/31337 naddr) is a playable card, loaded only when a note has one.
@@ -135,10 +136,10 @@ const LazyVideo: React.FC<{ src: string }> = React.memo(({ src }) => {
   );
 });
 
-// Lazy-loaded YouTube component with intersection observer
+// Lazy-loaded video player page (YouTube, Vimeo, Streamable) with intersection observer
 // With Safari fallback timeout to ensure content loads
-const LazyYouTube: React.FC<{ videoId: string; style?: React.CSSProperties }> = React.memo(
-  ({ videoId, style }) => {
+const LazyPlayer: React.FC<{ src: string; style?: React.CSSProperties }> = React.memo(
+  ({ src, style }) => {
     const [isLoaded, setIsLoaded] = React.useState(false);
     const containerRef = React.useRef<HTMLDivElement>(null);
 
@@ -148,7 +149,7 @@ const LazyYouTube: React.FC<{ videoId: string; style?: React.CSSProperties }> = 
       const container = containerRef.current;
       if (!container) return;
 
-      // Safari fallback: timeout to ensure YouTube loads even if observer fails
+      // Safari fallback: timeout to ensure the player loads even if observer fails
       const fallbackTimer = setTimeout(() => {
         if (!isLoaded) setIsLoaded(true);
       }, 2000);
@@ -190,8 +191,8 @@ const LazyYouTube: React.FC<{ videoId: string; style?: React.CSSProperties }> = 
           <iframe
             width="100%"
             height="100%"
-            src={`https://www.youtube.com/embed/${videoId}`}
-            allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            src={src}
+            allow="accelerometer; clipboard-write; encrypted-media; fullscreen; gyroscope; picture-in-picture"
             allowFullScreen
             title="Embedded Video"
             style={{ border: 'none' }}
@@ -264,7 +265,7 @@ interface RichTextRendererProps {
   depth?: number;
   /** Draw markdown images, ![alt](url): blog bodies only, a note's text is not markdown. */
   markdownImages?: boolean;
-  /** Draw headings, lists, bold and links as well as the images: recipes. */
+  /** Draw headings, lists, bold, italic and links as well as the images: recipes. */
   markdown?: boolean;
 }
 
@@ -294,7 +295,6 @@ export const RichTextRenderer: React.FC<RichTextRendererProps> = React.memo(
         const isUrl = word.match(/^https?:\/\/[^\s]+$/);
         if (isUrl) {
           const url = word;
-          const lowerUrl = url.toLowerCase();
           const kind = linkKind(url);
 
           // Image
@@ -324,24 +324,16 @@ export const RichTextRenderer: React.FC<RichTextRendererProps> = React.memo(
             );
           }
 
-          // YouTube
-          if (lowerUrl.includes('youtube.com/watch') || lowerUrl.includes('youtu.be/')) {
-            let videoId = null;
-            if (url.includes('v=')) {
-              videoId = url.split('v=')[1]?.split('&')[0];
-            } else if (url.includes('youtu.be/')) {
-              videoId = url.split('youtu.be/')[1]?.split('?')[0];
-            }
-
-            if (videoId) {
-              return (
-                <LazyYouTube
-                  key={wordIndex}
-                  videoId={videoId}
-                  style={{ marginTop: '5px', marginBottom: '5px', display: 'block' }}
-                />
-              );
-            }
+          // YouTube, Vimeo, Streamable
+          const player = videoEmbed(url);
+          if (player) {
+            return (
+              <LazyPlayer
+                key={wordIndex}
+                src={player}
+                style={{ marginTop: '5px', marginBottom: '5px', display: 'block' }}
+              />
+            );
           }
 
           return (
@@ -377,9 +369,20 @@ export const RichTextRenderer: React.FC<RichTextRendererProps> = React.memo(
             }
 
             if (type === 'note' || type === 'nevent') {
-              const id = type === 'note' ? (data as string) : (data as { id: string }).id;
-              if (!id) return <span key={wordIndex}>{word} </span>;
-              return <EmbeddedNote key={wordIndex} id={id} depth={depth + 1} />;
+              const note =
+                type === 'note'
+                  ? { id: data as string }
+                  : (data as { id: string; relays?: string[]; author?: string });
+              if (!note.id) return <span key={wordIndex}>{word} </span>;
+              return (
+                <EmbeddedNote
+                  key={wordIndex}
+                  id={note.id}
+                  relays={note.relays}
+                  author={note.author}
+                  depth={depth + 1}
+                />
+              );
             }
 
             if (type === 'naddr') {
@@ -416,12 +419,13 @@ export const RichTextRenderer: React.FC<RichTextRendererProps> = React.memo(
         : // A run of spaces shows as one, but renderWords would make an element for each.
           inlineParts(text.replace(/ {2,}/g, ' ')).map((part, i) => {
             if (part.type === 'bold') return <strong key={i}>{renderWords(part.text)}</strong>;
+            if (part.type === 'italic') return <em key={i}>{renderWords(part.text)}</em>;
             if (part.type !== 'link')
               return <React.Fragment key={i}>{renderWords(part.text)}</React.Fragment>;
             if (hasHiddenWord(`${part.text} ${part.href}`)) return null;
             return (
               <a key={i} href={part.href} target="_blank" rel="noopener noreferrer">
-                {part.text}
+                {part.italic ? <em>{part.text}</em> : part.text}
               </a>
             );
           });

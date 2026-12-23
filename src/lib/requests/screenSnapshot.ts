@@ -49,6 +49,12 @@ export function snapKey(screen: string, pubkey?: string | null): string {
   return pubkey ? `mns:${pubkey}:snap:${screen}` : PREFIX + screen;
 }
 
+/** Whether a write still waiting may go ahead: not for an account that signed out (or was swapped) meanwhile. */
+export function mayKeep(storage: StorageLike, key: string): boolean {
+  const account = key.match(/^mns:([0-9a-f]{64}):/)?.[1];
+  return !account || storage.getItem('mynostrspace_pubkey') === account;
+}
+
 const isRaw = (e: unknown): e is RawEvent => {
   const r = e as RawEvent;
   return (

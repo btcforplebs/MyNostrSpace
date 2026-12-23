@@ -14,6 +14,8 @@ import {
 // Re-export for backward compatibility
 export type { ExtendedProfile } from './profileCache';
 
+export type ProfileSave = 'saved' | 'reloaded' | 'kept';
+
 export const useProfile = (pubkey?: string) => {
   const { ndk } = useNostr();
   const [profile, setProfile] = useState<ExtendedProfile | null>(() => {
@@ -64,19 +66,23 @@ export const useProfile = (pubkey?: string) => {
    * Right before signing, the newest kind 0 is read again from the account's own relays (listSafety rule); the save
    * is refused when they don't answer, when a newer copy turned up (another app saved), or when the form was never
    * loaded but a profile exists. Only the fields the form changed are applied, onto the raw copy, so unknown fields
-   * stay. -> true when saved or nothing changed, false when refused or failed (the user was told why).
+   * stay. -> 'saved' (or nothing to change), 'reloaded' (refused, and `profile` is now the relays' newer copy: refill
+   * the form) or 'kept' (refused or failed; the form keeps its edits). The user was told why.
    */
   const publishProfile = useCallback(
-    async (form: ExtendedProfile, loaded: ExtendedProfile | null): Promise<boolean> => {
-      if (!ndk || !pubkey) return false;
+    async (form: ExtendedProfile, loaded: ExtendedProfile | null): Promise<ProfileSave> => {
+      if (!ndk || !pubkey) return 'kept';
 
       try {
         const { read, writeRelays } = await readOwnList(pubkey, 0, {
           lookup: [...ndk.explicitRelayUrls],
         });
-        const refusal = readRefusal(0, read) ?? profileSaveRefusal(read.base, loaded);
+        const unknown = readRefusal(0, read);
+        const refusal = unknown ?? profileSaveRefusal(read.base, loaded);
         if (refusal) {
-          if (read.base) {
+          // Only a newer copy from enough relays may refill the form: the next save would publish an older one.
+          const reload = !unknown && (refusal.code === 'changed' || refusal.code === 'notLoaded');
+          if (reload && read.base) {
             const fresh = profileFromEvent(
               new NDKEvent(ndk, read.base as NostrEvent)
             ) as ExtendedProfile;
@@ -84,11 +90,11 @@ export const useProfile = (pubkey?: string) => {
             updateCachedProfile(pubkey, fresh);
           }
           alert(refusal.text);
-          return false;
+          return reload ? 'reloaded' : 'kept';
         }
 
         const changes = changedFields(loaded, form);
-        if (!Object.keys(changes).length) return true;
+        if (!Object.keys(changes).length) return 'saved';
 
         const event = new NDKEvent(ndk);
         event.kind = 0;
@@ -107,11 +113,11 @@ export const useProfile = (pubkey?: string) => {
         const saved = profileFromEvent(event) as ExtendedProfile;
         setProfile(saved);
         updateCachedProfile(pubkey, saved);
-        return true;
+        return 'saved';
       } catch (error) {
         console.error('Error publishing profile:', error);
         alert('Failed to update profile metadata.');
-        return false;
+        return 'kept';
       }
     },
     [ndk, pubkey]

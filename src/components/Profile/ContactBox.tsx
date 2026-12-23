@@ -13,11 +13,8 @@ interface ContactBoxProps {
 
 export const ContactBox = ({ name, pubkey, onAwardBadge, showAwardButton }: ContactBoxProps) => {
   const navigate = useNavigate();
-  const { followUser } = useFriends(pubkey); // We typically pass the Profile owner's pubkey to useFriends to viewing their friends, but here we just need the function.
-  // Actually, useFriends(pubkey) fetches THAT pubkey's friends.
-  // The followUser function inside useFriends uses `ndk.activeUser`.
-  // So valid to call it, but maybe cleaner to have a separate hook or just use useFriends without arg?
-  // Let's just use it.
+  // Only the function: no pubkey, so a profile visit doesn't download that person's whole contact list for it.
+  const { followUser } = useFriends();
   const { blockUser } = useBlockList();
 
   const handleAddFriend = async (e: React.MouseEvent) => {

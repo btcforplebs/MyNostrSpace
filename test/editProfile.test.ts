@@ -85,7 +85,7 @@ test('readOwnList with d: only that address counts', async () => {
   });
   const { read } = await readOwnList(ME, TOP8_KIND, { ask, lookup, at: AT, d: TOP8_D });
   assert.equal(read.base?.id, top8.id);
-  assert.equal(addressableRefusal(TOP8_KIND, read, { id: top8.id }), null);
+  assert.equal(addressableRefusal(TOP8_KIND, read, top8), null);
 });
 
 test('a relay that ignores #d still cannot hand over another address', async () => {
@@ -125,7 +125,7 @@ test('another app saved since the page loaded: refused', async () => {
     'wss://b': { events: [newer] },
   });
   const { read } = await readOwnList(ME, TOP8_KIND, { ask, lookup, at: AT, d: TOP8_D });
-  assert.equal(addressableRefusal(TOP8_KIND, read, { id: top8.id })?.code, 'changed');
+  assert.equal(addressableRefusal(TOP8_KIND, read, top8)?.code, 'changed');
 });
 
 test('a first save needs every own relay to say "none"', async () => {
@@ -144,7 +144,7 @@ test('a first save needs every own relay to say "none"', async () => {
 test('relays down: refused even with the right copy loaded', async () => {
   const ask = net({ 'wss://lookup': { events: [relayList] } });
   const { read } = await readOwnList(ME, TOP8_KIND, { ask, lookup, at: AT, d: TOP8_D });
-  assert.equal(addressableRefusal(TOP8_KIND, read, { id: top8.id })?.code, 'noAnswer');
+  assert.equal(addressableRefusal(TOP8_KIND, read, top8)?.code, 'noAnswer');
 });
 
 test('top8People: valid keys, each once, at most 8, in order', () => {
@@ -259,7 +259,7 @@ test('page design never loaded: save refused, the saved CSS is the base', async 
   assert.match(addressableRefusal(LAYOUT_KIND, read, undefined)!.text, /page design/);
   // NDK answered "none" (timed out) but the relays hold one.
   assert.equal(addressableRefusal(LAYOUT_KIND, read, null)?.code, 'notLoaded');
-  assert.equal(addressableRefusal(LAYOUT_KIND, read, { id: layout.id }), null);
+  assert.equal(addressableRefusal(LAYOUT_KIND, read, layout), null);
 });
 
 test('page design: relays down refused, first save needs every own relay', async () => {
@@ -269,7 +269,7 @@ test('page design: relays down refused, first save needs every own relay', async
     at: AT,
     d: LAYOUT_D,
   });
-  assert.equal(addressableRefusal(LAYOUT_KIND, read, { id: layout.id })?.code, 'noAnswer');
+  assert.equal(addressableRefusal(LAYOUT_KIND, read, layout)?.code, 'noAnswer');
   ({ read } = await readOwnList(ME, LAYOUT_KIND, {
     ask: net({
       'wss://lookup': { events: [relayList] },

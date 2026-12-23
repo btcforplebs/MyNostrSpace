@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Navbar } from '../Shared/Navbar';
+import { fallbackOnce } from '../../lib/media/pictures';
 import { WavlakePlayer } from './WavlakePlayer';
 import { NostrSongsSection } from './NostrSongsSection';
 import './MusicPage.css';
@@ -160,10 +161,9 @@ export const MusicPage = () => {
                       }
                       alt={`${track.title} Album Art`}
                       className="album-art"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src =
-                          `https://robohash.org/${track.id}.png?set=set4&bgset=bg2&size=150x150`;
-                      }}
+                      onError={fallbackOnce(
+                        `https://robohash.org/${track.id}.png?set=set4&bgset=bg2&size=150x150`
+                      )}
                     />
                     {/* Overlay still works for desktop hover */}
                     <div

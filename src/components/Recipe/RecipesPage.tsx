@@ -9,6 +9,8 @@ import { RichTextRenderer } from '../Shared/RichTextRenderer';
 import { useCustomLayout } from '../../hooks/useCustomLayout';
 import { useProfile } from '../../hooks/useProfile';
 import { RECIPE_TAGS } from '../../lib/paper/sections';
+import { plainExcerpt } from '../../lib/content/markdownText';
+import { webPicture } from '../../lib/media/pictures';
 import './RecipesPage.css';
 
 interface Recipe {
@@ -16,7 +18,10 @@ interface Recipe {
   pubkey: string;
   title: string;
   image?: string;
+  /** Its summary tag; most recipes have none. */
   summary?: string;
+  /** What the card says: the summary, else the start of the text. */
+  excerpt: string;
   ingredients: string[];
   steps: string[];
   tags: string[];
@@ -103,8 +108,8 @@ export const RecipesPage = () => {
 
       // Parse metadata
       const title = event.tags.find((t) => t[0] === 'title')?.[1] || 'Untitled Recipe';
-      const image = event.tags.find((t) => t[0] === 'image')?.[1];
-      const summary = event.tags.find((t) => t[0] === 'summary')?.[1] || event.content;
+      const image = webPicture(event.tags.find((t) => t[0] === 'image')?.[1]);
+      const summary = event.tags.find((t) => t[0] === 'summary')?.[1]?.trim();
       const prepTime = event.tags.find((t) => t[0] === 'preptime')?.[1];
       const cookTime = event.tags.find((t) => t[0] === 'cooktime')?.[1];
       const servings = event.tags.find((t) => t[0] === 'servings')?.[1];
@@ -117,6 +122,7 @@ export const RecipesPage = () => {
         title,
         image,
         summary,
+        excerpt: summary || plainExcerpt(event.content),
         ingredients,
         steps,
         tags,
@@ -271,7 +277,7 @@ export const RecipesPage = () => {
                       <div className="rp-recipe-title" title={recipe.title}>
                         {recipe.title}
                       </div>
-                      <div className="rp-recipe-summary">{recipe.summary}</div>
+                      <div className="rp-recipe-summary">{recipe.excerpt}</div>
                       <div className="rp-tags">
                         {recipe.tags.slice(0, 3).map((tag, i) => (
                           <span key={i} className="rp-tag">
@@ -371,17 +377,7 @@ export const RecipesPage = () => {
               <div className="rp-recipe-content">
                 {/* Main Content (Markdown) */}
                 <div className="rp-markdown-content" style={{ marginBottom: '2rem' }}>
-                  <RichTextRenderer
-                    content={
-                      selectedRecipe.ingredients.length === 0 && selectedRecipe.steps.length === 0
-                        ? selectedRecipe.event.content
-                        : ''
-                    }
-                    style={{ fontSize: '1.1rem', lineHeight: '1.6' }}
-                  />
-                  {/* Fallback to just rendering content if tags missing, handled by logic above effectively */}
-                  {/* Actually, let's just always render content since 30023 is content-heavy */}
-                  <RichTextRenderer content={selectedRecipe.event.content} />
+                  <RichTextRenderer content={selectedRecipe.event.content} markdown />
                 </div>
 
                 {/* Legacy/Tag-based Ingredients (if available) - optional to keep showing if they exist */}

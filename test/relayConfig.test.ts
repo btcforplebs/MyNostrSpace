@@ -81,6 +81,16 @@ test('no relay set is left with only dead relays, and a saved list drops antipri
   ]);
 });
 
+test('relays that never answer are gone, from saved lists too (they held every live page up for 5 s)', () => {
+  const dead = ['wss://relay.satellite.earth', 'wss://nostr-pub.wellorder.net'];
+  assert.deepEqual(filterRelays(dead), []);
+  assert.deepEqual(
+    ALL_INITIAL_RELAYS.filter((u) => dead.includes(u)),
+    []
+  );
+  assert.ok(APP_RELAYS.MEDIA.length >= 1);
+});
+
 test('server.js and the app read the same file', () => {
   const server = readFileSync(join(ROOT, 'server.js'), 'utf8');
   assert.match(server, /relays\.json/);

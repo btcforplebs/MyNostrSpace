@@ -3,7 +3,14 @@ import { NDKUser, NDKKind, type NDKEvent } from '@nostr-dev-kit/ndk';
 import type NDK from '@nostr-dev-kit/ndk';
 import { useNostr } from '../context/NostrContext';
 import { accountKey } from '../lib/account/session';
-import { TOP8_D, TOP8_KIND, top8People, top8Tags, type Loaded } from '../utils/addressable';
+import {
+  loadedFrom,
+  TOP8_D,
+  TOP8_KIND,
+  top8People,
+  top8Tags,
+  type Loaded,
+} from '../utils/addressable';
 import { saveOwnAddressable } from '../utils/addressableWrite';
 import type { ListEvent } from '../utils/listSafety';
 import { userWithProfile, wantProfiles } from './profileCache';
@@ -22,7 +29,8 @@ export type Top8Status = 'loading' | 'loaded' | 'cached' | 'timedOut';
 
 interface Held {
   pubkeys: string[];
-  id: string | null;
+  /** The copy it came from (null = none). */
+  from: Loaded;
   expiry: number;
 }
 
@@ -32,17 +40,23 @@ function readHeld(viewer: string | undefined, owner: string): Held | null {
   if (!viewer) return null;
   try {
     const held = JSON.parse(localStorage.getItem(accountKey(viewer, `top8:${owner}`)) ?? 'null');
-    if (!held || !Array.isArray(held.pubkeys) || typeof held.expiry !== 'number') return null;
+    if (
+      !held ||
+      !Array.isArray(held.pubkeys) ||
+      held.from === undefined ||
+      typeof held.expiry !== 'number'
+    )
+      return null;
     if (Date.now() > held.expiry) return null;
     return held as Held;
   } catch {
     return null;
   }
 }
-function keepHeld(viewer: string | undefined, owner: string, pubkeys: string[], id: string | null) {
+function keepHeld(viewer: string | undefined, owner: string, pubkeys: string[], from: Loaded) {
   if (!viewer) return;
   try {
-    const held: Held = { pubkeys, id, expiry: Date.now() + CACHE_TTL_MS };
+    const held: Held = { pubkeys, from, expiry: Date.now() + CACHE_TTL_MS };
     localStorage.setItem(accountKey(viewer, `top8:${owner}`), JSON.stringify(held));
   } catch {
     /* quota */
@@ -91,7 +105,7 @@ export const useTop8 = (pubkey?: string) => {
     if (held) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       show(held.pubkeys, run);
-      setLoaded(held.id ? { id: held.id } : null); // replaced by the relays' answer; a save re-reads anyway
+      setLoaded(held.from); // replaced by the relays' answer; a save re-reads anyway
       setStatus('cached');
     } else {
       setPubkeys([]);
@@ -114,8 +128,8 @@ export const useTop8 = (pubkey?: string) => {
         if (event) {
           const list = top8People(event.tags);
           show(list, run);
-          setLoaded({ id: event.id });
-          keepHeld(viewer, owner, list, event.id);
+          setLoaded(loadedFrom(event));
+          keepHeld(viewer, owner, list, loadedFrom(event));
         } else if (!held) {
           // "None" from NDK may also be relays that never answered; a save re-reads and refuses then.
           show([], run);
@@ -149,17 +163,17 @@ export const useTop8 = (pubkey?: string) => {
         // A page-load read still running must not put the old list back over the saved one.
         const run = ++runRef.current;
         show(people, run);
-        setLoaded({ id: event.id });
+        setLoaded(loadedFrom(event));
         setStatus('loaded');
-        keepHeld(viewer, viewer, people, event.id);
+        keepHeld(viewer, viewer, people, loadedFrom(event));
       } catch (e) {
         const latest = (e as { latest?: ListEvent }).latest;
         if (latest) {
           const list = top8People(latest.tags);
           show(list, ++runRef.current);
-          setLoaded({ id: latest.id });
+          setLoaded(loadedFrom(latest));
           setStatus('loaded');
-          keepHeld(viewer, viewer, list, latest.id);
+          keepHeld(viewer, viewer, list, loadedFrom(latest));
         }
         throw e;
       }

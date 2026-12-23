@@ -21,8 +21,8 @@ export const DEFAULT_BLOSSOM_SERVERS = [
   'https://blossom.nostr.build',
 ];
 
-/** The user's Blossom servers (kind 10063 `server` tags, https only), then the defaults. */
-export const getBlossomServers = async (ndk: NDK, pubkey: string): Promise<string[]> => {
+/** The user's own Blossom servers (kind 10063 `server` tags, https only); [] also when the lookup failed. */
+export const getUserServers = async (ndk: NDK, pubkey: string): Promise<string[]> => {
   let userServers: string[] = [];
   try {
     const event = await ndk.fetchEvent({ kinds: [10063 as NDKKind], authors: [pubkey], limit: 1 });
@@ -31,8 +31,13 @@ export const getBlossomServers = async (ndk: NDK, pubkey: string): Promise<strin
   } catch (e) {
     console.warn('Failed to fetch user blossom servers:', e);
   }
-  return [...new Set([...userServers.filter(Boolean), ...DEFAULT_BLOSSOM_SERVERS])];
+  return [...new Set(userServers.filter(Boolean))];
 };
+
+/** Where uploads go: the user's own servers, then the defaults. Never what Settings shows or saves. */
+export const getBlossomServers = async (ndk: NDK, pubkey: string): Promise<string[]> => [
+  ...new Set([...(await getUserServers(ndk, pubkey)), ...DEFAULT_BLOSSOM_SERVERS]),
+];
 
 const sha256Hex = async (bytes: Uint8Array<ArrayBuffer>) =>
   [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]

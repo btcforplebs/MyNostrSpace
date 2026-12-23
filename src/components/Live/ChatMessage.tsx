@@ -4,6 +4,7 @@ import { useProfile } from '../../hooks/useProfile';
 import { useEffect, useMemo, useState } from 'react';
 import { readReceipt } from '../../lib/zaps/zaps';
 import { walletPubkeyFor } from '../../lib/zaps/walletKeys';
+import { fallbackOnce } from '../../lib/media/pictures';
 
 interface ChatMessageProps {
   msg: NDKEvent;
@@ -89,9 +90,7 @@ export const ChatMessage = ({ msg }: ChatMessageProps) => {
               objectFit: 'cover',
               border: '1px solid #ffd700',
             }}
-            onError={(e) => {
-              e.currentTarget.src = `https://robohash.org/${zapperInfo.pubkey}`;
-            }}
+            onError={fallbackOnce(`https://robohash.org/${zapperInfo.pubkey}`)}
           />
         </Link>
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -154,9 +153,7 @@ export const ChatMessage = ({ msg }: ChatMessageProps) => {
             objectFit: 'cover',
             border: '1px solid #ccc',
           }}
-          onError={(e) => {
-            e.currentTarget.src = `https://robohash.org/${msg.pubkey}`;
-          }}
+          onError={fallbackOnce(`https://robohash.org/${msg.pubkey}`)}
         />
       </Link>
       <div style={{ flex: 1, minWidth: 0 }}>

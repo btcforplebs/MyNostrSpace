@@ -4,6 +4,8 @@ import { useNostr } from '../../context/NostrContext';
 import { NDKEvent, NDKKind, type NDKUserProfile } from '@nostr-dev-kit/ndk';
 import { Navbar } from '../Shared/Navbar';
 import { SEO } from '../Shared/SEO';
+import { NewestByAddress } from '../../lib/content/newest';
+import { isLiveNow, withStream } from '../../lib/content/streams';
 import './LiveStreamPage.css'; // Re-use existing css if appropriate or create new
 
 const PINNED_PUBKEY = 'cf45a6ba1363ad7ed213a078e710d24115ae721c9b47bd1ebf4458eaefb4c2a5';
@@ -49,6 +51,7 @@ export const LivestreamsPage = () => {
 
       const liveStreamSub = ndk.subscribe(filter, { closeOnEose: false });
 
+      const newest = new NewestByAddress();
       let hasReceivedEose = false;
 
       // Turn off loading when we've received initial data
@@ -65,8 +68,6 @@ export const LivestreamsPage = () => {
       }, 3000);
 
       liveStreamSub.on('event', async (event: NDKEvent) => {
-        const statusTag = event.getMatchingTags('status')[0];
-        const status = statusTag ? statusTag[1].toLowerCase() : undefined;
         const streamingTag = event.getMatchingTags('streaming')[0];
         const streamingUrl = streamingTag?.[1]?.toLowerCase() || '';
 
@@ -78,45 +79,10 @@ export const LivestreamsPage = () => {
           return; // Skip audio rooms - they belong on Audio Rooms page
         }
 
-        // Simple, clear live check
-        const isLive =
-          status === 'live' ||
-          status === 'broadcasting' ||
-          status === 'active' ||
-          (!status && !!streamingTag); // No status but has streaming URL
-
-        const isEnded = status === 'ended' || status === 'offline';
-
-        if (isEnded) {
-          // Remove this stream
-          setLiveStreams((prev) => prev.filter((e) => e.id !== event.id));
-          return;
-        }
-
-        if (!isLive) {
-          return; // Ignore non-live streams
-        }
-
-        // Add or update the stream
-        setLiveStreams((prev) => {
-          const dTag = event.getMatchingTags('d')[0]?.[1];
-          // Remove old version if exists (by ID or by d tag + pubkey for replaceable)
-          const filtered = prev.filter((e) => {
-            if (e.id === event.id) return false;
-            const eDTag = e.getMatchingTags('d')[0]?.[1];
-            return !(e.pubkey === event.pubkey && eDTag === dTag);
-          });
-          const updated = [...filtered, event];
-
-          // Sort: pinned first, then by time
-          updated.sort((a, b) => {
-            if (a.pubkey === PINNED_PUBKEY && b.pubkey !== PINNED_PUBKEY) return -1;
-            if (a.pubkey !== PINNED_PUBKEY && b.pubkey === PINNED_PUBKEY) return 1;
-            return (b.created_at || 0) - (a.created_at || 0);
-          });
-
-          return updated;
-        });
+        // Matched by author + d tag, newest copy only: an "ended" copy has a new id and may arrive first.
+        if (!newest.offer(event)) return;
+        setLiveStreams((prev) => withStream(prev, event, PINNED_PUBKEY));
+        if (!isLiveNow(event)) return;
 
         // Fetch profile for stream host
         const hostPubkey = event.getMatchingTags('p')[0]?.[1] || event.pubkey;

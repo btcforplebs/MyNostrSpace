@@ -14,6 +14,8 @@ export interface FakeRelay {
   /** Every message the relay received, parsed. */
   received: unknown[][];
   mode: FakeMode;
+  /** Sends a message to every connected client (a relay that answers late). */
+  push(msg: unknown[]): void;
   close(): Promise<void>;
 }
 
@@ -35,6 +37,9 @@ export async function fakeRelay(
     events: [...events],
     received: [],
     mode,
+    push: (msg) => {
+      for (const c of wss.clients) c.send(JSON.stringify(msg));
+    },
     close: () =>
       new Promise<void>((r) => {
         for (const c of wss.clients) c.terminate();

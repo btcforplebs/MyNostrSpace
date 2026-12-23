@@ -25,8 +25,10 @@ export const MentionInput: React.FC<MentionInputProps> = ({
   ...props
 }) => {
   const { ndk, user } = useNostr();
-  // Fetch profiles for friends to search by name
-  const { friends: friendPubkeys } = useFriends(user?.pubkey);
+  // Friends and their profiles, to search by name: loaded when the box is first used, not with the page (Home would
+  // fetch every friend's profile while its feed is loading).
+  const [used, setUsed] = useState(false);
+  const { friends: friendPubkeys } = useFriends(used ? user?.pubkey : undefined);
 
   const [profiles, setProfiles] = useState<any[]>([]); // Friends
   const [searchResults, setSearchResults] = useState<any[]>([]); // Remote search results
@@ -133,6 +135,7 @@ export const MentionInput: React.FC<MentionInputProps> = ({
 
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const newValue = e.target.value;
+    setUsed(true);
     setValue(newValue);
 
     const { selectionStart } = e.target;
@@ -228,6 +231,10 @@ export const MentionInput: React.FC<MentionInputProps> = ({
         onKeyDown={handleKeyDown}
         placeholder={placeholder}
         {...props}
+        onFocus={(e) => {
+          setUsed(true);
+          props.onFocus?.(e);
+        }}
       />
 
       {showSuggestions && finalSuggestions.length > 0 && (

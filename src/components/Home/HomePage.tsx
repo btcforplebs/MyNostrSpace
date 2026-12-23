@@ -1,6 +1,5 @@
 import { useEffect, useState, useMemo } from 'react';
 import { useNostr } from '../../context/NostrContext';
-import { NDKEvent } from '@nostr-dev-kit/ndk';
 import { useCustomLayout } from '../../hooks/useCustomLayout';
 import { Navbar } from '../Shared/Navbar';
 import { SEO } from '../Shared/SEO';
@@ -9,7 +8,7 @@ import { BlogEditor } from './BlogEditor';
 import { useNotifications } from '../../context/NotificationContext';
 import { useBlockList } from '../../hooks/useBlockList';
 import { MentionInput } from '../Shared/MentionInput';
-import { extractMentions } from '../../utils/mentions';
+import { StatusPoster, postFailure } from '../../lib/content/statusPost';
 
 import './HomePage.css';
 
@@ -31,6 +30,9 @@ const HomePage = () => {
 
   const [status, setStatus] = useState('');
   const [mood, setMood] = useState('None');
+  const [poster] = useState(() => new StatusPoster());
+  const [posting, setPosting] = useState(false);
+  const [postProblem, setPostProblem] = useState('');
   const [columnCount, setColumnCount] = useState(3);
   const { markAsRead, lastSeen } = useNotifications();
   const { allBlockedPubkeys } = useBlockList();
@@ -122,32 +124,19 @@ const HomePage = () => {
 
   const handlePostStatus = async () => {
     if (!status.trim() || !ndk || !user) return;
+    setPosting(true);
+    setPostProblem('');
     try {
-      const event = new NDKEvent(ndk);
-      event.kind = 1;
-
-      // Include mood in content for cross-client compatibility
-      let finalContent = status;
-      if (mood !== 'None') {
-        finalContent = `Mood: ${mood}\n\n${status}`;
-        event.tags.push(['mood', mood]);
-      }
-
-      event.content = finalContent;
-
-      // Add mentions
-      const mentionedPubkeys = extractMentions(finalContent);
-      mentionedPubkeys.forEach((pubkey) => {
-        event.tags.push(['p', pubkey]);
-      });
-
-      event.tags.push(['client', 'MyNostrSpace']);
-      await event.publish();
-      setStatus('');
+      if (!(await poster.post(ndk, status, mood))) return;
+      // Text typed while it was sending stays.
+      setStatus((now) => (now === status ? '' : now));
       setMood('None');
       // Refresh feed would happen via the subscription
     } catch (e) {
       console.error('Failed to post status:', e);
+      setPostProblem(postFailure(e));
+    } finally {
+      setPosting(false);
     }
   };
 
@@ -182,6 +171,11 @@ const HomePage = () => {
                     className="status-input nostr-input"
                     style={{ minHeight: '60px' }}
                   />
+                  {postProblem && (
+                    <p role="alert" style={{ color: '#c33', margin: '5px 0' }}>
+                      {postProblem}
+                    </p>
+                  )}
                   <div className="status-controls">
                     <div className="mood-selector">
                       Mood:
@@ -201,10 +195,11 @@ const HomePage = () => {
                     <div className="upload-buttons" style={{ display: 'flex', gap: '5px' }}>
                       <button
                         onClick={handlePostStatus}
+                        disabled={posting}
                         className="post-status-btn"
                         style={{ background: '#ff9933', color: 'white', borderColor: '#ff9933' }}
                       >
-                        Post
+                        {posting ? 'Posting...' : 'Post'}
                       </button>
                       <button
                         onClick={() => {

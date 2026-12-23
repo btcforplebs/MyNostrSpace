@@ -1,5 +1,5 @@
 {
-  "_comment": "The one relay config for the app and server.js. Add a relay here, never as a wss:// literal in a component. deadHosts: stopped answering (Nostr Vault's list; nos.lol and nostr.mom timed out, offchain.pub refused, measured 2026-11-28; antiprimal.net has no DNS address, 2026-12-22). search: relays proven to answer NIP-50 for people and notes, asked together and only when someone searches (relay.ditto.pub stays out of the feeds: blockedHostParts). followerCount: tried in order, one at a time. budgets: per-host request caps (damus bans heavy addresses, Nostr Vault relay-budget.js).",
+  "_comment": "The one relay config for the app and server.js. Add a relay here, never as a wss:// literal in a component. deadHosts: stopped answering (Nostr Vault's list; nos.lol and nostr.mom timed out, offchain.pub refused, measured 2026-11-28; antiprimal.net has no DNS address, relay.satellite.earth never finishes connecting and nostr-pub.wellorder.net answers 503, 2026-12-22). search: relays proven to answer NIP-50 for people and notes, asked together and only when someone searches (relay.ditto.pub stays out of the feeds: blockedHostParts). followerCount: tried in order, one at a time. budgets: per-host request caps (damus bans heavy addresses, Nostr Vault relay-budget.js).",
   "default": [
     "wss://relay.damus.io",
     "wss://relay.primal.net",
@@ -7,7 +7,7 @@
     "wss://purplepag.es",
     "wss://relay.btcforplebs.com"
   ],
-  "media": ["wss://relay.satellite.earth", "wss://nostr.wine", "wss://nostr-pub.wellorder.net"],
+  "media": ["wss://nostr.wine"],
   "discovery": ["wss://relay.damus.io", "wss://relay.primal.net"],
   "marketplace": [
     "wss://relay.damus.io",
@@ -41,7 +41,14 @@
     "wss://relay.snort.social",
     "wss://purplepag.es"
   ],
-  "deadHosts": ["nos.lol", "nostr.mom", "offchain.pub", "antiprimal.net"],
+  "deadHosts": [
+    "nos.lol",
+    "nostr.mom",
+    "offchain.pub",
+    "antiprimal.net",
+    "relay.satellite.earth",
+    "nostr-pub.wellorder.net"
+  ],
   "blockedHostParts": [
     ".onion",
     "nostr.mutinywallet.com",

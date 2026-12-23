@@ -18,8 +18,20 @@ export const EXTENDED_D = 'mynostrspace_v1';
 export const LAYOUT_KIND = 30078;
 export const LAYOUT_D = 'mynostrspace_layout';
 
-/** The copy a page loaded: an event id, or null when the page loaded "you have none". */
-export type Loaded = Pick<ListEvent, 'id'> | null;
+/** The account's Blossom media servers (BUD-03): replaceable without a `d`, saved whole by Settings. */
+export const MEDIA_SERVERS_KIND = 10063;
+
+/** The copy a page loaded, or null when the page loaded "you have none". Its date tells a newer copy on the relays
+ *  from an older one, which is all they offer while the relay holding the newest is down. */
+export type Loaded = Pick<ListEvent, 'id' | 'created_at'> | null;
+
+/** An event as `Loaded` (NDK types its date as optional; one without a date counts as the oldest). */
+export const loadedFrom = (e: { id: string; created_at?: number } | null | undefined): Loaded =>
+  e ? { id: e.id, created_at: e.created_at ?? 0 } : null;
+
+/** Whether `a` replaces `b` on a relay: the later one, or on a tie the lower id (NIP-01). */
+const replaces = (a: Pick<ListEvent, 'id' | 'created_at'>, b: typeof a) =>
+  a.created_at > b.created_at || (a.created_at === b.created_at && a.id < b.id);
 
 /**
  * Why this save may not be signed, or null if it may. `loaded` is what the page's form was filled from; undefined
@@ -44,6 +56,12 @@ export function addressableRefusal(
       code: 'notLoaded',
       text: `Your ${name} had not loaded when you saved, so saving would have replaced it. It has been reloaded; make your change again. Nothing was changed.`,
     };
+  // Only an older copy, or none: the relay with the one the page loaded isn't answering. Never build on that.
+  if (!read.base || !replaces(read.base, loaded))
+    return {
+      code: 'older',
+      text: `A relay is missing: the ones that answered don't have your newest ${name}, only ${read.base ? 'an older one' : 'none'}. Nothing was changed, and your edits are still here. Try again when it's back.`,
+    };
   return {
     code: 'changed',
     text: `Your ${name} changed in another app since this page loaded. It has been reloaded; make your change again. Nothing was changed.`,
@@ -59,6 +77,21 @@ export function top8People(tags: string[][] | undefined): string[] {
     if (out.length === 8) break;
   }
   return out;
+}
+
+/** The servers a kind 10063 names, in order, each once, exactly as written. */
+export function mediaServersOf(tags: string[][] | undefined): string[] {
+  const urls = (tags ?? []).filter((t) => t[0] === 'server' && t[1]?.trim()).map((t) => t[1]);
+  return [...new Set(urls)];
+}
+
+/** The new kind 10063's tags: the base's other tags kept, then one `server` tag for each of `servers`. */
+export function mediaServerTags(
+  base: Pick<ListEvent, 'tags'> | undefined,
+  servers: string[]
+): string[][] {
+  const kept = (base?.tags ?? []).filter((t) => t[0] !== 'server').map((t) => [...t]);
+  return [...kept, ...[...new Set(servers)].map((s) => ['server', s])];
 }
 
 /**

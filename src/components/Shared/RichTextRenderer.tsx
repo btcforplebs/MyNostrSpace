@@ -6,6 +6,7 @@ import { useLightbox } from '../../context/LightboxContext';
 import { useProfile } from '../../hooks/useProfile';
 import { addressFromNaddr, addressPath } from '../../lib/content/addressLink';
 import { fencedLines, markdownImageParts } from '../../lib/content/markdownImages';
+import { inlineParts, markdownBlock } from '../../lib/content/markdownText';
 import { attachedMedia, hasHiddenWord, linkKind } from '../../lib/content/noteMedia';
 
 // A quoted song (kind 36787/31337 naddr) is a playable card, loaded only when a note has one.
@@ -263,10 +264,12 @@ interface RichTextRendererProps {
   depth?: number;
   /** Draw markdown images, ![alt](url): blog bodies only, a note's text is not markdown. */
   markdownImages?: boolean;
+  /** Draw headings, lists, bold and links as well as the images: recipes. */
+  markdown?: boolean;
 }
 
 export const RichTextRenderer: React.FC<RichTextRendererProps> = React.memo(
-  ({ content, style, className, depth = 0, markdownImages = false }) => {
+  ({ content, style, className, depth = 0, markdownImages = false, markdown = false }) => {
     const { openLightbox } = useLightbox();
     if (!content) return null;
 
@@ -407,12 +410,41 @@ export const RichTextRenderer: React.FC<RichTextRendererProps> = React.memo(
         return <span key={wordIndex}>{word} </span>;
       });
 
-    const fenced = markdownImages ? fencedLines(lines) : [];
+    const renderText = (text: string) =>
+      !markdown
+        ? renderWords(text)
+        : // A run of spaces shows as one, but renderWords would make an element for each.
+          inlineParts(text.replace(/ {2,}/g, ' ')).map((part, i) => {
+            if (part.type === 'bold') return <strong key={i}>{renderWords(part.text)}</strong>;
+            if (part.type !== 'link')
+              return <React.Fragment key={i}>{renderWords(part.text)}</React.Fragment>;
+            if (hasHiddenWord(`${part.text} ${part.href}`)) return null;
+            return (
+              <a key={i} href={part.href} target="_blank" rel="noopener noreferrer">
+                {part.text}
+              </a>
+            );
+          });
+
+    const withImages = markdownImages || markdown;
+    const fenced = withImages ? fencedLines(lines) : [];
     const renderLine = (line: string, lineIndex: number) => {
-      if (!markdownImages || fenced[lineIndex]) return renderWords(line);
-      return markdownImageParts(line).map((part, i) => {
+      if (!withImages || fenced[lineIndex]) return renderWords(line);
+      if (!markdown) return renderImages(line);
+      const block = markdownBlock(line);
+      if (block.type === 'rule') return <hr />;
+      if (block.type === 'heading') {
+        const Heading = block.level <= 2 ? 'h2' : 'h3';
+        return <Heading>{renderImages(block.text)}</Heading>;
+      }
+      if (block.type === 'item')
+        return <div style={{ paddingLeft: '1em' }}>• {renderImages(block.text)}</div>;
+      return renderImages(block.text);
+    };
+    const renderImages = (line: string) =>
+      markdownImageParts(line).map((part, i) => {
         if (part.type === 'text')
-          return <React.Fragment key={i}>{renderWords(part.text)}</React.Fragment>;
+          return <React.Fragment key={i}>{renderText(part.text)}</React.Fragment>;
         const { src, alt, href } = part;
         if (hasHiddenWord(`${src} ${alt} ${href ?? ''}`)) return null;
         return (
@@ -427,7 +459,6 @@ export const RichTextRenderer: React.FC<RichTextRendererProps> = React.memo(
           </div>
         );
       });
-    };
 
     return (
       <div style={style} className={className}>

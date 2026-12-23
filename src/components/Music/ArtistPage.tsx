@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { Navbar } from '../Shared/Navbar';
+import { fallbackOnce } from '../../lib/media/pictures';
 import { WavlakePlayer } from './WavlakePlayer';
 import './MusicPage.css';
 
@@ -175,10 +176,7 @@ export const ArtistPage = () => {
                     src={track.albumArtUrl || `https://robohash.org/${track.id}.png?set=set4`}
                     alt={`${track.title} Album Art`}
                     className="album-art"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src =
-                        `https://robohash.org/${track.id}.png?set=set4`;
-                    }}
+                    onError={fallbackOnce(`https://robohash.org/${track.id}.png?set=set4`)}
                   />
                   <div
                     className="card-overlay"

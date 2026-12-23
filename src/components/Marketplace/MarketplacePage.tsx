@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import NDK, { type NDKEvent, type NDKFilter, NDKRelaySet } from '@nostr-dev-kit/ndk';
 import { Navbar } from '../Shared/Navbar';
+import { fallbackOnce } from '../../lib/media/pictures';
 import './MarketplacePage.css';
 import { useNostr } from '../../context/NostrContext';
 import { APP_RELAYS } from '../../utils/relay';
@@ -317,9 +318,7 @@ export const MarketplacePage = () => {
                       alt={product.title}
                       className="product-image"
                       loading="lazy"
-                      onError={(e) => {
-                        e.currentTarget.src = PLACEHOLDER_IMAGE;
-                      }}
+                      onError={fallbackOnce(PLACEHOLDER_IMAGE)}
                     />
                   </div>
                   <div className="product-info">

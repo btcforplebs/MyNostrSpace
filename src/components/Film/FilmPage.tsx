@@ -4,6 +4,7 @@ import type { NDKEvent, NDKFilter } from '@nostr-dev-kit/ndk';
 import NDK, { NDKSubscriptionCacheUsage } from '@nostr-dev-kit/ndk';
 import ReactPlayer from 'react-player';
 import { Navbar } from '../Shared/Navbar';
+import { fallbackOnce } from '../../lib/media/pictures';
 import './FilmPage.css';
 import { APP_RELAYS } from '../../utils/relay';
 
@@ -12,6 +13,9 @@ const MOVIE_PUBKEY = '5cd5f8052c6791e4879f0e4db913465d711d5f5fe0c0ab99049c6064c5
 
 // Critical relays for movie content
 const FILM_RELAYS = APP_RELAYS.FILM;
+
+const NO_POSTER =
+  'data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20300%20450%22%3E%3Crect%20fill%3D%22%23ccc%22%20width%3D%22300%22%20height%3D%22450%22%2F%3E%3Ctext%20fill%3D%22%23777%22%20font-family%3D%22sans-serif%22%20font-size%3D%2230%22%20x%3D%2250%25%22%20y%3D%2250%25%22%20text-anchor%3D%22middle%22%3ENo%20Poster%3C%2Ftext%3E%3C%2Fsvg%3E';
 
 interface Movie {
   id: string;
@@ -208,11 +212,7 @@ export const FilmPage = () => {
                         alt={movie.title}
                         className="film-poster"
                         loading="lazy"
-                        onError={(e) => {
-                          // Fallback for broken images
-                          (e.target as HTMLImageElement).src =
-                            'https://via.placeholder.com/300x450?text=No+Poster';
-                        }}
+                        onError={fallbackOnce(NO_POSTER)}
                       />
                     ) : (
                       <div className="film-poster-placeholder">

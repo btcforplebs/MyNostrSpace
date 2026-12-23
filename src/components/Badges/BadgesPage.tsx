@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { useNostr } from '../../context/NostrContext';
 import { type NDKFilter, NDKEvent, NDKSubscriptionCacheUsage } from '@nostr-dev-kit/ndk';
 import { Navbar } from '../Shared/Navbar';
+import { fallbackOnce, webPicture } from '../../lib/media/pictures';
 import { SEO } from '../Shared/SEO';
 import { useCustomLayout } from '../../hooks/useCustomLayout';
 import { AwardBadgeModal } from './AwardBadgeModal';
@@ -330,19 +331,21 @@ export const BadgesPage = () => {
                 {sortedBadges.map((badge) => {
                   const badgeKey = `30009:${badge.pubkey}:${badge.dTag}`;
                   const count = awardCounts.get(badgeKey) || 0;
+                  const image = webPicture(badge.image);
+                  const picture = webPicture(badge.thumb) ?? image;
 
                   return (
                     <div key={badge.id} className="badge-card">
                       <div className="badge-image-container">
-                        <img
-                          src={badge.thumb || badge.image}
-                          alt={badge.name}
-                          className="badge-image"
-                          loading="lazy"
-                          onError={(e) => {
-                            (e.target as HTMLImageElement).src = badge.image;
-                          }}
-                        />
+                        {picture && (
+                          <img
+                            src={picture}
+                            alt={badge.name}
+                            className="badge-image"
+                            loading="lazy"
+                            onError={fallbackOnce(image)}
+                          />
+                        )}
                       </div>
                       <div className="badge-info">
                         <div className="badge-name" title={badge.name}>

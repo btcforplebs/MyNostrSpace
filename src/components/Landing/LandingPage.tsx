@@ -4,6 +4,7 @@ import { useNostr } from '../../context/NostrContext';
 import { NDKEvent, NDKKind } from '@nostr-dev-kit/ndk';
 import { WavlakePlayer } from '../Music/WavlakePlayer';
 import { Navbar } from '../Shared/Navbar';
+import { fallbackOnce } from '../../lib/media/pictures';
 import './LandingPage.css';
 import { getProfile, wantProfiles } from '../../hooks/profileCache';
 import { saveSnapshot, snapKey, snapshotEvents } from '../../lib/requests/snapshotNdk';
@@ -354,7 +355,7 @@ export const LandingPage = () => {
                 <img
                   src="https://raw.githubusercontent.com/KoalaSat/nostros/master/metadata/en-US/images/icon.png"
                   alt=""
-                  onError={(e) => (e.currentTarget.src = 'https://nosotros.app/favicon.ico')}
+                  onError={fallbackOnce('https://nosotros.app/favicon.ico')}
                 />
                 <span>Nosotros</span>
               </a>
@@ -407,7 +408,7 @@ export const LandingPage = () => {
                   src="https://primal.net/public/primal-logo-large.png"
                   alt=""
                   style={{ objectFit: 'contain', background: 'white', borderRadius: '4px' }}
-                  onError={(e) => (e.currentTarget.src = 'https://primal.net/favicon.ico')}
+                  onError={fallbackOnce('https://primal.net/favicon.ico')}
                 />
                 <span>Primal</span>
               </a>

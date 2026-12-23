@@ -14,6 +14,7 @@ import { isBlockedUser, hasBlockedKeyword } from '../../utils/blockedUsers';
 import { MentionInput } from './MentionInput';
 import { extractMentions } from '../../utils/mentions';
 import { publishWithDiscovery } from '../../utils/publishWithDiscovery';
+import { signWithin } from '../../lib/content/signWithin';
 import { findNote } from '../../lib/requests/findEvent';
 
 interface FeedItemProps {
@@ -175,6 +176,7 @@ const FeedItemInner: React.FC<FeedItemProps> = ({ event, hideThreadButton = fals
       const pTags = Array.from(participants).map((pk) => ['p', pk]);
 
       reply.tags = [...eTags, ...pTags, ['client', 'MyNostrSpace']];
+      await signWithin(reply);
       await publishWithDiscovery(ndk, reply, parentEvent.pubkey);
       setCommentText('');
       setShowCommentForm(false);

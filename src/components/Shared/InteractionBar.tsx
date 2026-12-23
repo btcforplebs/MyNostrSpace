@@ -9,6 +9,7 @@ import { MentionInput } from './MentionInput';
 import { extractMentions } from '../../utils/mentions';
 import { requestZapInvoice } from '../../lib/zaps/requestZap';
 import './FeedItem.css';
+import { signWithin } from '../../lib/content/signWithin';
 
 interface InteractionBarProps {
   event: NDKEvent;
@@ -173,6 +174,7 @@ export const InteractionBar: React.FC<InteractionBarProps> = ({
           ['q', event.id],
           ['client', 'MyNostrSpace'],
         ];
+        await signWithin(quote);
         await publishWithDiscovery(ndk, quote, event.pubkey);
         setQuoteText('');
         setShowQuoteForm(false);

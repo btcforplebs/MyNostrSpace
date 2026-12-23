@@ -13,6 +13,7 @@ import './CommentWall.css';
 import { splitByFilter } from '../../lib/requests/queryMany';
 import type { Filter } from 'nostr-tools/filter';
 import { fetchEventsSettled } from '../../lib/relays/fetchSettled';
+import { signWithin } from '../../lib/content/signWithin';
 
 interface CommentWallProps {
   pubkey: string;
@@ -217,6 +218,7 @@ export const CommentWall = ({ pubkey }: CommentWallProps) => {
     ];
 
     try {
+      await signWithin(event);
       await publishWithDiscovery(ndk, event, pubkey);
       event.author = user; // Ensure profile renders immediately
       setComments([event, ...comments]);
@@ -253,6 +255,7 @@ export const CommentWall = ({ pubkey }: CommentWallProps) => {
         ['client', 'MyNostrSpace'],
       ];
 
+      await signWithin(reply);
       await publishWithDiscovery(ndk, reply, parentEvent.pubkey);
       reply.author = user; // Ensure profile renders immediately
       setComments((prev) => [reply, ...prev]);

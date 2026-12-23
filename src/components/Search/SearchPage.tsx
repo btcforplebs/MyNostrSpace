@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { useNostr } from '../../context/NostrContext';
-import { NDKEvent } from '@nostr-dev-kit/ndk';
+import type { NDKEvent, NDKFilter } from '@nostr-dev-kit/ndk';
 import { isBlockedUser, hasBlockedKeyword } from '../../utils/blockedUsers';
 import { Navbar } from '../Shared/Navbar';
 import { APP_RELAYS } from '../../utils/relay';
@@ -20,104 +20,88 @@ interface SearchResult {
   nip05?: string;
 }
 
+const newestFirst = (a: SearchResult, b: SearchResult) => (b.createdAt || 0) - (a.createdAt || 0);
+
+/** The people in a relay answer, each once (their newest profile). */
+const peopleIn = (events: Set<NDKEvent>): SearchResult[] => {
+  const found = new Map<string, SearchResult>();
+  for (const event of events) {
+    if (isBlockedUser(event.pubkey)) continue;
+    try {
+      const profile = JSON.parse(event.content);
+      const existing = found.get(event.pubkey);
+      if (existing && (event.created_at || 0) <= (existing.createdAt || 0)) continue;
+      found.set(event.pubkey, {
+        id: event.pubkey,
+        pubkey: event.pubkey,
+        type: 'profile',
+        title: profile.display_name || profile.name || '',
+        image: profile.picture,
+        content: profile.about || '',
+        createdAt: event.created_at,
+        nip05: profile.nip05,
+      });
+    } catch {
+      // ignore malformed
+    }
+  }
+  return [...found.values()].sort(newestFirst);
+};
+
+/** The posts in a relay answer; replies are left out. */
+const postsIn = (events: Set<NDKEvent>): SearchResult[] =>
+  [...events]
+    .filter(
+      (event) =>
+        !event.tags.some((tag) => tag[0] === 'e') &&
+        !isBlockedUser(event.pubkey) &&
+        !hasBlockedKeyword(event.content)
+    )
+    .map((event) => ({
+      id: event.id,
+      pubkey: event.pubkey,
+      type: 'note' as const,
+      content: event.content,
+      createdAt: event.created_at,
+    }))
+    .sort(newestFirst);
+
 export const SearchPage = () => {
   const [searchParams] = useSearchParams();
   const query = searchParams.get('q') || '';
   const { ndk } = useNostr();
-  const [profileResults, setProfileResults] = useState<SearchResult[]>([]);
-  const [postResults, setPostResults] = useState<SearchResult[]>([]);
-  const [loading, setLoading] = useState(false);
+  // null: not answered yet.
+  const [profileResults, setProfileResults] = useState<SearchResult[] | null>(null);
+  const [postResults, setPostResults] = useState<SearchResult[] | null>(null);
+  const loading = !!query && (profileResults === null || postResults === null);
 
   useEffect(() => {
     if (!query || !ndk) return;
 
-    const performSearch = async () => {
-      setLoading(true);
-      setProfileResults([]);
-      setPostResults([]);
-
-      try {
-        const searchRelays = askAside(ndk, APP_RELAYS.SEARCH) ?? {};
-
-        // Fetch profiles (kind 0) from search relays with higher limit
-        // Fetch profiles (kind 0) from search relays using NIP-50
-        const profileEvents = await fetchEventsSettled(
-          ndk,
-          { kinds: [0], search: query, limit: 50 },
-          searchRelays
-        );
-        const foundProfiles = new Map<string, SearchResult>();
-
-        Array.from(profileEvents).forEach((event: NDKEvent) => {
-          if (isBlockedUser(event.pubkey)) return;
-          try {
-            const profile = JSON.parse(event.content);
-            // We still filter client-side just in case some relays ignore NIP-50 and return random stuff
-            // Trust NIP-50 results from the relay, simplified parsing
-            const name = profile.name || '';
-            const displayName = profile.display_name || '';
-
-            // Deduplicate by pubkey (keep latest)
-            const existing = foundProfiles.get(event.pubkey);
-            if (!existing || (event.created_at || 0) > (existing.createdAt || 0)) {
-              foundProfiles.set(event.pubkey, {
-                id: event.pubkey,
-                pubkey: event.pubkey,
-                type: 'profile',
-                title: displayName || name,
-                image: profile.picture,
-                content: profile.about || '',
-                createdAt: event.created_at,
-                nip05: profile.nip05,
-              });
-            }
-          } catch {
-            // ignore malformed
-          }
+    let over = false;
+    setProfileResults(null);
+    setPostResults(null);
+    const relays = askAside(ndk, APP_RELAYS.SEARCH) ?? {};
+    // People and posts are asked for together and each shows as soon as it is there, whatever happens to the other.
+    const ask = (
+      filter: NDKFilter,
+      results: (events: Set<NDKEvent>) => SearchResult[],
+      show: (found: SearchResult[]) => void
+    ) =>
+      fetchEventsSettled(ndk, { ...filter, search: query }, relays)
+        .then(results)
+        .catch((err) => {
+          console.error('Search failed', err);
+          return [];
+        })
+        .then((found) => {
+          if (!over) show(found);
         });
-
-        // Fetch posts (kind 1) from search relays using NIP-50
-        const noteEvents = await fetchEventsSettled(
-          ndk,
-          { kinds: [1], search: query, limit: 100 },
-          searchRelays
-        );
-        const foundPosts = new Map<string, SearchResult>();
-
-        Array.from(noteEvents).forEach((event: NDKEvent) => {
-          // Filter out replies (events with 'e' tag)
-          if (event.tags.some((tag) => tag[0] === 'e')) return;
-          if (isBlockedUser(event.pubkey)) return;
-          if (hasBlockedKeyword(event.content)) return;
-
-          foundPosts.set(event.id, {
-            id: event.id,
-            pubkey: event.pubkey,
-            type: 'note',
-            content: event.content,
-            createdAt: event.created_at,
-          });
-        });
-
-        // Sort and set results
-        const sortedProfiles = Array.from(foundProfiles.values()).sort(
-          (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
-        );
-
-        const sortedPosts = Array.from(foundPosts.values()).sort(
-          (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
-        );
-
-        setProfileResults(sortedProfiles);
-        setPostResults(sortedPosts);
-        setLoading(false);
-      } catch (err) {
-        console.error('Search failed', err);
-        setLoading(false);
-      }
+    void ask({ kinds: [0], limit: 50 }, peopleIn, setProfileResults);
+    void ask({ kinds: [1], limit: 100 }, postsIn, setPostResults);
+    return () => {
+      over = true;
     };
-
-    performSearch();
   }, [query, ndk]);
 
   return (
@@ -130,12 +114,12 @@ export const SearchPage = () => {
 
         {loading && <div className="search-loading">Searching the cosmos...</div>}
 
-        {!loading && profileResults.length === 0 && postResults.length === 0 && (
+        {!loading && !profileResults?.length && !postResults?.length && (
           <div className="search-no-results">No results found. Try a different term.</div>
         )}
 
         {/* People Section */}
-        {!loading && (
+        {profileResults && (
           <div className="search-section">
             <div className="search-section-header">👤 People ({profileResults.length})</div>
             <div className="search-section-body">
@@ -185,7 +169,7 @@ export const SearchPage = () => {
         )}
 
         {/* Posts Section */}
-        {!loading && (
+        {postResults && (
           <div className="search-section">
             <div className="search-section-header">📝 Posts ({postResults.length})</div>
             <div className="search-section-body">

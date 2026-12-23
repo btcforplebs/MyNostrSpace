@@ -7,13 +7,28 @@ export type Block =
   | { type: 'rule' }
   | { type: 'text'; text: string };
 
-/** What one line of markdown is. Numbered steps stay as written ("1. Mix"). */
+/** A heading's text without the `##` that may close it. */
+function withoutClosing(text: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === '#') end--;
+  return end === 0 || /\s/.test(text[end - 1]) ? text.slice(0, end).trimEnd() : text;
+}
+
+/**
+ * What one line of markdown is. Numbered steps stay as written ("1. Mix"). The patterns only match the mark at the
+ * start; the rest is trimmed, never matched: one pattern for the whole line took seconds on a long run of spaces.
+ */
 export function markdownBlock(line: string): Block {
-  const heading = line.match(/^ {0,3}(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$/);
-  if (heading) return { type: 'heading', level: heading[1].length, text: heading[2] };
+  const heading = line.match(/^ {0,3}(#{1,6})[ \t]/);
+  if (heading)
+    return {
+      type: 'heading',
+      level: heading[1].length,
+      text: withoutClosing(line.slice(heading[0].length).trim()),
+    };
   if (/^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(line)) return { type: 'rule' };
-  const item = line.match(/^\s{0,12}[-*+][ \t]+(.*)$/);
-  if (item) return { type: 'item', text: item[1] };
+  const item = line.match(/^\s{0,12}[-*+][ \t]/);
+  if (item) return { type: 'item', text: line.slice(item[0].length).trim() };
   return { type: 'text', text: line };
 }
 

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fencedLines, markdownImageParts } from '../src/lib/content/markdownImages.ts';
 import { inlineParts, markdownBlock, plainExcerpt } from '../src/lib/content/markdownText.ts';
 
 const src = (p: string) => readFileSync(join(import.meta.dirname, '../src/components', p), 'utf8');
@@ -41,11 +42,63 @@ test('bold and http(s) links; anything else stays the text it was', () => {
     assert.deepEqual(inlineParts(line), [text(line)], line);
 });
 
-test('hostile text is quick', () => {
-  const t0 = Date.now();
-  for (const s of ['**a', '[a](', '__a', '# ', '- - ', '[', '!['])
-    for (const f of [inlineParts, markdownBlock, plainExcerpt]) f(s.repeat(20_000));
-  assert.ok(Date.now() - t0 < 1500, `${Date.now() - t0} ms`);
+test('a heading keeps inner spaces and # signs, and drops only a closing run', () => {
+  const heading = (line: string) => (markdownBlock(line) as { text: string }).text;
+  assert.equal(heading('# a    b  '), 'a    b');
+  assert.equal(heading('# C# tips'), 'C# tips');
+  assert.equal(heading('# In C#'), 'In C#');
+  assert.equal(heading('## Soup   ##  '), 'Soup');
+  assert.equal(heading('# ##'), '');
+});
+
+/** Long runs that made a pattern go back and forth (Tron, PR 26: 3200 spaces took 5.9 s). */
+const HOSTILE = (n: number) => {
+  const gap = ' '.repeat(n);
+  return [
+    `# a${gap}x`,
+    `#${gap}x`,
+    `# a${'\t'.repeat(n)}x`,
+    `# a${gap}#${gap}x`,
+    `# a${'#'.repeat(n)}x`,
+    `# a${' #'.repeat(n / 2)}x`,
+    `-${gap}\u2028x`,
+    `---${gap}x`,
+    `${'- '.repeat(n / 2)}x`,
+    `${gap}- x`,
+    ...['**a', '[a](', '__a', '[', '![', '![a](https://x.example', '[a](https://x.example/'].map(
+      (s) => s.repeat(n / s.length)
+    ),
+  ];
+};
+const slowest = (lines: string[], run: (line: string) => void) =>
+  Math.max(
+    ...lines.map((line) => {
+      const t0 = performance.now();
+      run(line);
+      return performance.now() - t0;
+    })
+  );
+
+test('hostile text is quick on a card', () => {
+  assert.ok(slowest(HOSTILE(100_000), (l) => plainExcerpt(l)) < 1000);
+});
+
+test('hostile text is quick in an opened recipe, which has no length cap', () => {
+  // What RichTextRenderer runs on every line of the body.
+  const open = (body: string) => {
+    const lines = body.split('\n');
+    const fenced = fencedLines(lines);
+    lines.forEach((line, i) => {
+      if (fenced[i]) return;
+      const block = markdownBlock(line);
+      if (block.type === 'rule') return;
+      for (const part of markdownImageParts(block.text))
+        if (part.type === 'text') inlineParts(part.text);
+    });
+  };
+  // Relays take events of about 64 KB; larger ones exist.
+  assert.ok(slowest(HOSTILE(100_000), open) < 1000);
+  assert.ok(slowest([HOSTILE(2000).join('\n').repeat(5)], open) < 1000);
 });
 
 test('a card shows plain words', () => {
@@ -63,5 +116,10 @@ test('a recipe renders its body once, as markdown, and the body is never its own
   assert.equal(page.match(/<RichTextRenderer/g)?.length, 1);
   assert.match(page, /<RichTextRenderer content=\{selectedRecipe\.event\.content\} markdown/);
   assert.doesNotMatch(page, /\|\| event\.content/);
+  // 60,000 spaces must not become 60,000 elements.
+  assert.match(
+    src('Shared/RichTextRenderer.tsx'),
+    /inlineParts\(text\.replace\(\/ \{2,\}\/g, ' '\)\)/
+  );
   assert.doesNotMatch(src('Shared/RichTextRenderer.tsx'), /dangerouslySetInnerHTML|innerHTML/);
 });

@@ -413,7 +413,8 @@ export const RichTextRenderer: React.FC<RichTextRendererProps> = React.memo(
     const renderText = (text: string) =>
       !markdown
         ? renderWords(text)
-        : inlineParts(text).map((part, i) => {
+        : // A run of spaces shows as one, but renderWords would make an element for each.
+          inlineParts(text.replace(/ {2,}/g, ' ')).map((part, i) => {
             if (part.type === 'bold') return <strong key={i}>{renderWords(part.text)}</strong>;
             if (part.type !== 'link')
               return <React.Fragment key={i}>{renderWords(part.text)}</React.Fragment>;

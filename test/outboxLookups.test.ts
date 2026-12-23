@@ -97,3 +97,49 @@ test("NDK's tracker asks for 10002 only and still routes an author's events to t
   );
   assert.ok([...set.relays].some((r) => r.url === 'wss://a-write.example/'));
 });
+
+test("a blocked host on someone else's relay list is left out; the user's own list is kept as it is", async () => {
+  const ndk = new NDK({ explicitRelayUrls: [], outboxRelayUrls: ['wss://index.example'] });
+  const DITTO = 'wss://relay.ditto.pub';
+  (ndk as unknown as { subscribe: unknown }).subscribe = (filter: NDKFilter) => {
+    const handlers: Record<string, (e?: unknown) => void> = {};
+    return {
+      on: (ev: string, f: (e?: unknown) => void) => void (handlers[ev] = f),
+      start: () => {
+        for (const pubkey of filter.authors!)
+          handlers.event({
+            pubkey,
+            kind: 10002,
+            created_at: 5,
+            tags: [
+              ['r', DITTO],
+              ['r', 'wss://ok.example'],
+            ],
+          });
+        handlers.eose();
+      },
+      stop: () => {},
+    };
+  };
+  attachOutboxLite(ndk);
+  const { trackUsers, data } = ndk.outboxTracker as unknown as {
+    trackUsers: (x: string[]) => Promise<unknown>;
+    data: Map<string, { writeRelays: Set<string>; readRelays: Set<string> }>;
+  };
+  const lists = (pk: string) => [[...data.get(pk)!.writeRelays], [...data.get(pk)!.readRelays]];
+  const without = [['wss://ok.example'], ['wss://ok.example']];
+  const whole = [
+    [DITTO, 'wss://ok.example'],
+    [DITTO, 'wss://ok.example'],
+  ];
+  await trackUsers([A, B]);
+  assert.deepEqual(lists(A), without);
+  // Looked up before the account was known (a returning visitor): whole again once it is.
+  ndk.activeUser = ndk.getUser({ pubkey: A });
+  assert.deepEqual(lists(A), whole);
+  assert.deepEqual(lists(B), without);
+  // Known already when it is looked up.
+  data.delete(A);
+  await trackUsers([A]);
+  assert.deepEqual(lists(A), whole);
+});

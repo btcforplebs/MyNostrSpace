@@ -2,6 +2,7 @@
 // changes. The snapshot is a first frame only; every screen still asks its relays and replaces it with the answer.
 import NDK, { NDKEvent, type NostrEvent } from '@nostr-dev-kit/ndk';
 import {
+  mayKeep,
   readItems,
   readSnapshot,
   snapKey,
@@ -48,6 +49,13 @@ const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const pending = new Map<string, () => void>();
 
+/** Sign-out: writes still waiting would put back what it just removed. */
+export function dropWaitingSnapshots(): void {
+  for (const timer of timers.values()) clearTimeout(timer);
+  timers.clear();
+  pending.clear();
+}
+
 // Leaving the page (or the tab going away) writes what is still waiting on its debounce.
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', () => {
@@ -66,6 +74,7 @@ export function saveSnapshot(key: string, events: NDKEvent[]): void {
   const run = () => {
     timers.delete(key);
     pending.delete(key);
+    if (!mayKeep(s, key)) return;
     const raws: RawEvent[] = [];
     const profiles: Record<string, SnapProfile> = {};
     for (const ev of events) {
@@ -102,6 +111,7 @@ export function saveItems<T>(key: string, items: T[]): void {
   const run = () => {
     timers.delete(key);
     pending.delete(key);
+    if (!mayKeep(s, key)) return;
     writeItems(s, key, items);
   };
   pending.set(key, run);

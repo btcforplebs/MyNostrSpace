@@ -6,6 +6,7 @@ import {
   MAX_EVENTS,
   MAX_SCREENS,
   TOTAL_BYTES,
+  mayKeep,
   readItems,
   readSnapshot,
   snapKey,
@@ -145,4 +146,17 @@ test('display items: only ones passing the check come back', () => {
   assert.deepEqual(readItems(s, 'items', ok), [{ url: 'https://a' }]);
   s.setItem('junk', 'nope');
   assert.deepEqual(readItems(s, 'junk', ok), []);
+});
+
+test('a write still waiting at sign-out is dropped, for the next account too; public screens keep theirs', () => {
+  const s = new Mem();
+  const me = 'a'.repeat(64);
+  const key = snapKey('home-feed', me);
+  s.setItem('mynostrspace_pubkey', me);
+  assert.equal(mayKeep(s, key), true);
+  forgetAccount(me, s);
+  assert.equal(mayKeep(s, key), false);
+  s.setItem('mynostrspace_pubkey', 'b'.repeat(64));
+  assert.equal(mayKeep(s, key), false);
+  assert.equal(mayKeep(s, snapKey('blogs')), true);
 });

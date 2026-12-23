@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useMemo } from 'react';
 import { NDKUser } from '@nostr-dev-kit/ndk';
 import { editedTags, listEntries, ListNotSaved } from '../utils/listSafety';
 import { writeSafeList } from '../utils/safeListWrite';
+import { findByPerson } from '../lib/requests/findEvent';
 import { useNostr } from '../context/NostrContext';
 import { useBlockList } from './useBlockList';
 import { userWithProfile, wantProfiles } from './profileCache';
@@ -15,8 +16,10 @@ export const useFriends = (pubkey?: string) => {
   useEffect(() => {
     if (!pubkey || !ndk) return;
 
+    const page = new AbortController();
     const fetchFriends = async () => {
       setLoading(true);
+      setFriends([]);
       try {
         let hexPubkey = pubkey;
         if (pubkey.startsWith('npub') || pubkey.startsWith('nprofile')) {
@@ -26,21 +29,27 @@ export const useFriends = (pubkey?: string) => {
           hexPubkey = tempUser.pubkey;
         }
 
-        const user = ndk.getUser({ pubkey: hexPubkey });
-        // Get the contact list (Kind 3)
-        const follows = await user.follows();
-
-        // Just store pubkeys
-        const friendPubkeys = Array.from(follows).map((u) => u.pubkey);
-        setFriends(friendPubkeys);
+        // The contact list (kind 3). NDK's user.follows() asks once and can end before the relay that has the list
+        // answers; this waits for every relay before it is "none", and shows a list that comes even later.
+        let shown = -1;
+        await findByPerson(ndk, { kinds: [3], authors: [hexPubkey] }, hexPubkey, {
+          signal: page.signal,
+          onEvent: (event) => {
+            if ((event.created_at ?? 0) <= shown) return;
+            shown = event.created_at ?? 0;
+            setFriends(listEntries(3, event.tags));
+            setLoading(false);
+          },
+        });
       } catch (e) {
         console.error('Error fetching friends', e);
       } finally {
-        setLoading(false);
+        if (!page.signal.aborted) setLoading(false);
       }
     };
 
     fetchFriends();
+    return () => page.abort();
   }, [ndk, pubkey]);
 
   const fetchProfiles = useCallback(

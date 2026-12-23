@@ -5,7 +5,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import NDK, { NDKRelaySet } from '@nostr-dev-kit/ndk';
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure';
-import { findAddress, newestFrom, strangerRelays } from '../src/lib/requests/findEvent.ts';
+import {
+  findAddress,
+  findByPerson,
+  newestFrom,
+  strangerRelays,
+} from '../src/lib/requests/findEvent.ts';
 import { fakeRelay, type FakeRelay } from './support/fakeRelay.ts';
 
 const sk = generateSecretKey();
@@ -138,4 +143,68 @@ test('the blog page shows the article before the author profile lands, and drops
   );
   assert.ok(page.indexOf('setLoading(false)') < page.indexOf('fetchProfile()'));
   assert.match(page, /if \(cancelled\) return;/);
+});
+
+const follows = (n: number, created_at = 1700000000) =>
+  finalizeEvent(
+    {
+      kind: 3,
+      created_at,
+      tags: Array.from({ length: n }, (_, i) => ['p', String(i).padStart(64, '0')]),
+      content: '',
+    },
+    sk
+  );
+const CONTACTS = { kinds: [3], authors: [pubkey] };
+
+test('a contact list on the slowest relay is found, not read as "no friends"', async () => {
+  const relays = [
+    await fakeRelay(),
+    await fakeRelay(),
+    await fakeRelay(),
+    await fakeRelay([follows(7)], 'normal', 900),
+  ];
+  await fresh(relays, await fakeRelay(), async (ndk) => {
+    const seen: number[] = [];
+    const page = new AbortController();
+    const found = await findByPerson(ndk, CONTACTS, pubkey, {
+      allowed: local,
+      signal: page.signal,
+      onEvent: (e) => seen.push(e.tags.length),
+    });
+    page.abort();
+    assert.equal(found?.tags.length, 7);
+    assert.deepEqual(seen, [7]);
+  });
+});
+
+test('nothing found keeps listening for a late answer until the page is left', async () => {
+  const relay = await fakeRelay([], 'silent');
+  await fresh([relay], await fakeRelay(), async (ndk) => {
+    const set = NDKRelaySet.fromRelayUrls([relay.url], ndk);
+    const seen: number[] = [];
+    const page = new AbortController();
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const found = await newestFrom(ndk, CONTACTS, set, {
+      maxWait: 1200,
+      signal: page.signal,
+      onEvent: (e) => seen.push(e.tags.length),
+    });
+    assert.equal(found, null);
+    const req = relay.received.find((m) => m[0] === 'REQ')!;
+    relay.push(['EVENT', req[1], follows(3)]);
+    await wait(150);
+    assert.deepEqual(seen, [3]);
+    page.abort();
+    relay.push(['EVENT', req[1], follows(4, 1700000001)]);
+    await wait(150);
+    assert.deepEqual(seen, [3]);
+  });
+});
+
+test("the mention box and the Follow button don't fetch a contact list with the page", () => {
+  const src = (p: string) =>
+    readFileSync(join(import.meta.dirname, '../src/components', p), 'utf8');
+  assert.match(src('Shared/MentionInput.tsx'), /useFriends\(used \? user\?\.pubkey : undefined\)/);
+  assert.match(src('Profile/ContactBox.tsx'), /useFriends\(\)/);
 });

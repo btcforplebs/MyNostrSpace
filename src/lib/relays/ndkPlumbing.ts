@@ -5,6 +5,7 @@
 // - hidden-tab parking (hiddenPark.ts) and `online` (cool-downs end, waiting relays connect at once);
 // - resume: NDK never re-sends a live REQ after a relay reconnects, so a live subscription on a relay that dropped
 //   (or was parked) went quiet for good. On reconnect each one is sent again, from `since` = when the relay dropped;
+// - a request whose last reader stopped is closed at once, EOSE or not;
 // - NIP-42 AUTH only on "auth-required", once per connection (authGate.ts). The challenge NDK hands its auth policy
 //   is only noted: signing there would prompt the user for every relay that sends a challenge on connect.
 // NDK internals touched here (NDK 2.18): NDKRelay.connectivity (connect, send, onMessage, auth, _status,
@@ -19,7 +20,7 @@ import { authGate, AUTH_WAIT_MS } from './authGate.ts';
 import { resumeFilters } from './resume.ts';
 
 const STATUS = { DISCONNECTED: 1, RECONNECTING: 2, CONNECTED: 5, AUTHENTICATED: 8 } as const;
-const RS_STATUS = { PENDING: 1, RUNNING: 3 } as const;
+const RS_STATUS = { PENDING: 1, RUNNING: 3, CLOSED: 4 } as const;
 
 interface Connectivity {
   connect(timeoutMs?: number, reconnect?: boolean): Promise<void>;
@@ -38,6 +39,7 @@ interface RelaySubItem {
 interface RelaySub {
   status: number;
   items: Map<string, RelaySubItem>;
+  close(): void;
   _subId?: string;
   execute(): void;
 }
@@ -165,6 +167,12 @@ export function attachRelayPlumbing(
     }
   };
 
+  /** Closes the requests on `relay` nobody reads any more. */
+  const closeUnread = (relay: NDKRelay) => {
+    for (const list of [...(relaySubsOf(relay)?.values() ?? [])])
+      for (const rs of list) if (!rs.items.size && rs.status !== RS_STATUS.CLOSED) rs.close();
+  };
+
   const wrap = (relay: NDKRelay) => {
     if (wrapped.has(relay)) return;
     wrapped.add(relay);
@@ -219,7 +227,10 @@ export function attachRelayPlumbing(
     const subscribe = relay.subscribe.bind(relay);
     relay.subscribe = (...args: Parameters<NDKRelay['subscribe']>) => {
       if (parking.parked.has(url)) parking.used(url);
-      return subscribe(...args);
+      subscribe(...args);
+      // NDK leaves a request open at a relay that hasn't sent EOSE when its last reader stops, so one that never does
+      // kept it for as long as the page was open. (NDK's own "close" listener is added first, so it has run by then.)
+      args[0].once('close', () => closeUnread(relay));
     };
 
     relay.on('connect', () => {

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import NDK, { NDKPrivateKeySigner, type NDKRelay } from '@nostr-dev-kit/ndk';
 import { attachRelayPlumbing, signerRelays } from '../src/lib/relays/ndkPlumbing.ts';
+import { fakeRelay } from './support/fakeRelay.ts';
 import { RESUME_OVERLAP_S } from '../src/lib/relays/resume.ts';
 
 type Stubbed = {
@@ -171,4 +172,42 @@ test('resume: a live subscription is sent again after a reconnect, from when the
   r.emit('ready');
   assert.equal(rs.ran, 1);
   plumbing.stop();
+});
+
+test('a request nobody reads any more is closed even at a relay that never sends EOSE', async () => {
+  const server = await fakeRelay([], 'silent');
+  const ndk = new NDK({ explicitRelayUrls: [server.url], enableOutboxModel: false });
+  const plumbing = attachRelayPlumbing(ndk);
+  const of = (type: string) => server.received.filter((m) => m[0] === type).map((m) => m[1]);
+  const until = async (ok: () => boolean) => {
+    for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 20));
+    assert.ok(ok());
+  };
+  try {
+    await ndk.connect(2000);
+    const filter = { kinds: [1], authors: ['a'.repeat(64)] };
+    const open = () => ndk.subscribe(filter, { closeOnEose: false, groupableDelay: 60 });
+    // Two readers share one request: it stays until the second has stopped too.
+    const [one, two] = [open(), open()];
+    await until(() => of('REQ').length === 1);
+    one.stop();
+    await new Promise((r) => setTimeout(r, 100));
+    assert.deepEqual(of('CLOSE'), []);
+    two.stop();
+    await until(() => of('CLOSE').length === 1);
+    assert.deepEqual(of('CLOSE'), of('REQ'));
+    // Stopped before it was ever sent: nothing goes out, and the next one works.
+    const early = open();
+    await new Promise((r) => setTimeout(r, 15));
+    early.stop();
+    const three = open();
+    await until(() => of('REQ').length === 2);
+    three.stop();
+    await until(() => of('CLOSE').length === 2);
+    assert.deepEqual(of('CLOSE'), of('REQ'));
+  } finally {
+    plumbing.stop();
+    for (const r of ndk.pool.relays.values()) r.disconnect();
+    await server.close();
+  }
 });

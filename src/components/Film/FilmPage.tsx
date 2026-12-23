@@ -17,6 +17,9 @@ const FILM_RELAYS = APP_RELAYS.FILM;
 const NO_POSTER =
   'data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20300%20450%22%3E%3Crect%20fill%3D%22%23ccc%22%20width%3D%22300%22%20height%3D%22450%22%2F%3E%3Ctext%20fill%3D%22%23777%22%20font-family%3D%22sans-serif%22%20font-size%3D%2230%22%20x%3D%2250%25%22%20y%3D%2250%25%22%20text-anchor%3D%22middle%22%3ENo%20Poster%3C%2Ftext%3E%3C%2Fsvg%3E';
 
+/** How long the page says it is loading while no relay has answered. */
+const NO_ANSWER_MS = 12_000;
+
 interface Movie {
   id: string;
   title: string;
@@ -87,6 +90,7 @@ export const FilmPage = () => {
   const { ndk } = useNostr();
   const [movies, setMovies] = useState<Movie[]>([]);
   const [loading, setLoading] = useState(true);
+  const [noAnswer, setNoAnswer] = useState(false);
   const [selectedMovie, setSelectedMovie] = useState<Movie | null>(null);
   const mountedRef = useRef(true);
 
@@ -110,6 +114,7 @@ export const FilmPage = () => {
 
     const flushBuffer = () => {
       if (!mountedRef.current) return;
+      setNoAnswer(false);
       if (eventBuffer.length === 0) {
         // Called on EOSE too — just clear the spinner (no-op if already false).
         setLoading(false);
@@ -167,9 +172,12 @@ export const FilmPage = () => {
 
       sub = fetchMovies(ndk);
     }
+    // The request stays open: films a slow relay sends later still show.
+    const timer = setTimeout(() => setNoAnswer(true), NO_ANSWER_MS);
 
     return () => {
       mountedRef.current = false;
+      clearTimeout(timer);
       if (sub) sub.stop();
     };
   }, [fetchMovies, ndk]);
@@ -189,7 +197,13 @@ export const FilmPage = () => {
           </div>
 
           {loading && movies.length === 0 ? (
-            <div className="loading-spiral">Loading latest films...</div>
+            noAnswer ? (
+              <div role="alert">
+                The films couldn't be loaded: no relay answered. Try again in a while.
+              </div>
+            ) : (
+              <div className="loading-spiral">Loading latest films...</div>
+            )
           ) : (
             <div className="film-grid">
               {movies.map((movie) => (

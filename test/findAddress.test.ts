@@ -143,7 +143,9 @@ test('the blog page shows the article before the author profile lands, and drops
     'utf8'
   );
   assert.ok(page.indexOf('setLoading(false)') < page.indexOf('fetchProfile()'));
-  assert.match(page, /if \(cancelled\) return;/);
+  // Leaving the page (or opening another article) ends the lookup; findAddress hands nothing over after that.
+  assert.match(page, /return \(\) => page\.abort\(\);/);
+  assert.match(page, /signal: page\.signal/);
 });
 
 const follows = (n: number, created_at = 1700000000) =>
@@ -252,4 +254,38 @@ test("a quoted note only on the link's relay, or only on its author's, is found"
     assert.equal(asked(), before);
   });
   await away.close();
+});
+
+test('an article edited since: the newer copy still arrives from a slow relay or only the author’s own', async () => {
+  for (const where of ['slow', 'own'] as const) {
+    const old = article('old');
+    const edited = article('edited', 1700000500);
+    const away = await fakeRelay(where === 'own' ? [edited] : []);
+    const list = finalizeEvent(
+      { kind: 10002, created_at: 1700000000, tags: [['r', away.url]], content: '' },
+      sk
+    );
+    const relays = [
+      await fakeRelay([old]),
+      await fakeRelay([old]),
+      await fakeRelay([old]),
+      await fakeRelay(where === 'slow' ? [edited] : [old], 'normal', where === 'slow' ? 2500 : 0),
+    ];
+    await fresh(relays, await fakeRelay([list]), async (ndk) => {
+      const page = new AbortController();
+      const seen: string[] = [];
+      const first = await findAddress(ndk, ADDRESS, local, {
+        onEvent: (e) => seen.push(e.content),
+        signal: page.signal,
+        follow: true,
+        everywhere: true,
+      });
+      assert.equal(first?.content, 'old'); // shown at once, not after the slowest relay
+      for (let i = 0; i < 80 && !seen.includes('edited'); i++)
+        await new Promise((r) => setTimeout(r, 50));
+      assert.ok(seen.includes('edited'), where);
+      page.abort();
+    });
+    await away.close();
+  }
 });

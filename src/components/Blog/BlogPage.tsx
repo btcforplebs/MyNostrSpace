@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useLocation, useParams, Link } from 'react-router-dom';
 import { useNostr } from '../../context/NostrContext';
 import { NDKEvent, type NDKUserProfile } from '@nostr-dev-kit/ndk';
+import { loadedFrom, replaces } from '../../utils/addressable';
 import { findAddress } from '../../lib/requests/findEvent';
 import { RichTextRenderer } from '../Shared/RichTextRenderer';
 import { Navbar } from '../Shared/Navbar';
@@ -20,35 +21,37 @@ export const BlogPage: React.FC = () => {
   useEffect(() => {
     if (!ndk || !pubkey || !identifier) return;
 
-    let cancelled = false;
-    const fetchArticle = async () => {
-      setLoading(true);
-      setArticle(null);
-      setAuthor(null);
-      try {
-        const event = await findAddress(ndk, {
-          kind: 30023,
-          pubkey,
-          identifier,
-          relays: relayHints ?? [],
-        });
-        if (cancelled) return;
-        setArticle(event);
-        setLoading(false);
-        if (!event) return;
-        // The article is on screen already; the author's name and picture fill in when they land.
-        const profile = await ndk.getUser({ pubkey }).fetchProfile();
-        if (!cancelled) setAuthor(profile);
-      } catch (error) {
-        console.error('Failed to fetch article:', error);
-        if (!cancelled) setLoading(false);
-      }
+    // The first copy found is shown; an edit held by a slower relay, or only by the author's own, then replaces it.
+    const page = new AbortController();
+    let shown: NDKEvent | null = null;
+    const show = (event: NDKEvent) => {
+      if (shown && !replaces(loadedFrom(event)!, loadedFrom(shown)!)) return;
+      shown = event;
+      setArticle(event);
+      setLoading(false);
     };
-
-    fetchArticle();
-    return () => {
-      cancelled = true;
-    };
+    setLoading(true);
+    setArticle(null);
+    setAuthor(null);
+    findAddress(ndk, { kind: 30023, pubkey, identifier, relays: relayHints ?? [] }, undefined, {
+      onEvent: show,
+      signal: page.signal,
+      follow: true,
+      everywhere: true,
+    })
+      .catch((error) => console.error('Failed to fetch article:', error))
+      .then(() => {
+        if (!page.signal.aborted) setLoading(false);
+      });
+    // The author's name and picture fill in when they land.
+    ndk
+      .getUser({ pubkey })
+      .fetchProfile()
+      .then((profile) => {
+        if (!page.signal.aborted) setAuthor(profile);
+      })
+      .catch(() => {});
+    return () => page.abort();
   }, [ndk, pubkey, identifier, relayHints]);
 
   if (loading) {

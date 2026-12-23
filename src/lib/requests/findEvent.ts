@@ -169,6 +169,9 @@ export interface FindOptions {
   onEvent?: (event: NDKEvent) => void;
   signal?: AbortSignal;
   follow?: boolean;
+  /** Ask the hints and the person's write relays even when the app's relays have it: theirs may be a newer copy. Each
+   *  copy goes to `onEvent`; the promise still resolves with the first one found. */
+  everywhere?: boolean;
 }
 
 /**
@@ -180,14 +183,25 @@ export async function findByPerson(
   ndk: NDK,
   filter: NDKFilter | NDKFilter[],
   pubkey: string | undefined,
-  { hints = [], allowed = strangerRelays, onEvent, signal, follow }: FindOptions = {}
+  {
+    hints = [],
+    allowed = strangerRelays,
+    onEvent,
+    signal,
+    follow,
+    everywhere = false,
+  }: FindOptions = {}
 ): Promise<NDKEvent | null> {
   const on = (urls: string[], most: number) => {
     const elsewhere = allowed(urls).filter((url) => !isOwnRelay(ndk, url));
     const ask = askAside(ndk, elsewhere.slice(0, most));
     const only = (event: NDKEvent) => void (signal?.aborted || onEvent?.(event));
     return ask
-      ? newestFrom(ndk, filter, ask.relaySet, { pool: ask.pool, onEvent: only })
+      ? newestFrom(ndk, filter, ask.relaySet, {
+          pool: ask.pool,
+          onEvent: only,
+          ...(everywhere && { signal, follow }),
+        })
       : Promise.resolve(null);
   };
   let elsewhere: Promise<NDKEvent | null> | undefined;
@@ -204,6 +218,7 @@ export async function findByPerson(
     signal,
     follow,
   });
+  if (everywhere) void own.then(() => void (signal?.aborted || lookElsewhere()));
   return firstFound([
     own,
     own.then((event) => event ?? (signal?.aborted ? null : lookElsewhere())),
@@ -228,11 +243,12 @@ export async function findNote(
 export const findAddress = (
   ndk: NDK,
   a: Address,
-  allowed?: FindOptions['allowed']
+  allowed?: FindOptions['allowed'],
+  opts: Pick<FindOptions, 'onEvent' | 'signal' | 'follow' | 'everywhere'> = {}
 ): Promise<NDKEvent | null> =>
   findByPerson(
     ndk,
     { kinds: [a.kind], authors: [a.pubkey], '#d': [a.identifier] } as NDKFilter,
     a.pubkey,
-    { hints: a.relays, allowed }
+    { hints: a.relays, allowed, ...opts }
   );

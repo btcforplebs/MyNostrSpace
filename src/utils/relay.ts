@@ -8,6 +8,20 @@ export const isOnion = (url: string): boolean => {
   return url.toLowerCase().includes('.onion');
 };
 
+/** The ws(s) address in what someone typed (wss:// added to a bare host); null when it isn't one. */
+export function relayAddress(typed: string): string | null {
+  const raw = typed.trim();
+  const url = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `wss://${raw}`;
+  try {
+    const { protocol, hostname, username } = new URL(url);
+    // Browsers take a host like "foo!!"; a relay's is a name, an IPv4 or a bracketed IPv6.
+    const host = /^(\[[0-9a-f:.]+\]|[\p{L}\p{N}_-]+(\.[\p{L}\p{N}_-]+)*\.?)$/iu.test(hostname);
+    return /^wss?:$/.test(protocol) && host && !username && !/\s/.test(raw) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 const hostOf = (url: string) => {
   try {
     return new URL(url).hostname.toLowerCase();

@@ -8,10 +8,10 @@ import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure
 import {
   findAddress,
   findByPerson,
-  findNote,
   newestFrom,
   strangerRelays,
 } from '../src/lib/requests/findEvent.ts';
+import { findNote } from '../src/lib/requests/findNote.ts';
 import { fakeRelay, type FakeRelay } from './support/fakeRelay.ts';
 
 const sk = generateSecretKey();

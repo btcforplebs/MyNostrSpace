@@ -15,7 +15,7 @@ import { MentionInput } from './MentionInput';
 import { extractMentions } from '../../utils/mentions';
 import { publishWithDiscovery } from '../../utils/publishWithDiscovery';
 import { signWithin } from '../../lib/content/signWithin';
-import { findNote } from '../../lib/requests/findEvent';
+import { findNote } from '../../lib/requests/findNote';
 
 interface FeedItemProps {
   event: NDKEvent;
@@ -95,11 +95,12 @@ const FeedItemInner: React.FC<FeedItemProps> = ({ event, hideThreadButton = fals
   useEffect(() => {
     if (event.kind !== 6 || !ndk || repostEvent) return;
     let over = false;
+    const page = new AbortController();
     const [, targetId, hint] = event.tags.find((t: string[]) => t[0] === 'e') ?? [];
     const author = event.tags.find((t: string[]) => t[0] === 'p')?.[1];
     void (
       targetId
-        ? findNote(ndk, targetId, author, { hints: hint ? [hint] : [] })
+        ? findNote(ndk, targetId, author, { hints: hint ? [hint] : [], signal: page.signal })
         : Promise.resolve(null)
     )
       .catch(() => null)
@@ -110,6 +111,7 @@ const FeedItemInner: React.FC<FeedItemProps> = ({ event, hideThreadButton = fals
       });
     return () => {
       over = true;
+      page.abort();
     };
   }, [event, ndk, repostEvent]);
 

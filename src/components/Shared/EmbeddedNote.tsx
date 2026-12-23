@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { NDKEvent } from '@nostr-dev-kit/ndk';
 import { useNavigate } from 'react-router-dom';
 import { useNostr } from '../../context/NostrContext';
-import { findNote } from '../../lib/requests/findEvent';
+import { findNote } from '../../lib/requests/findNote';
 import { AttachedMedia, RichTextRenderer } from './RichTextRenderer';
 
 interface EmbeddedNoteProps {
@@ -31,7 +31,11 @@ export const EmbeddedNote = ({ id, relays, author, depth = 0 }: EmbeddedNoteProp
     setLoading(true);
 
     let isMounted = true;
-    findNote(ndk, id, author, { hints: hints ? hints.split(' ') : [] })
+    const page = new AbortController();
+    findNote(ndk, id, author, {
+      hints: hints ? hints.split(' ') : [],
+      signal: page.signal,
+    })
       .then((e) => {
         if (!isMounted) return;
         if (e) {
@@ -50,6 +54,7 @@ export const EmbeddedNote = ({ id, relays, author, depth = 0 }: EmbeddedNoteProp
 
     return () => {
       isMounted = false;
+      page.abort();
     };
   }, [ndk, id, author, hints]);
 

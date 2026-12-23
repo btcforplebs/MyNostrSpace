@@ -49,7 +49,8 @@ export const relaySetFrom = (urls: string[], ndk: NDK): NDKRelaySet | null => {
  * `onEvent` gets every copy as it arrives (any order), so a screen can paint the first one. With a `signal` the
  * lookup ends when it aborts, and one that found nothing goes on listening until then: a relay slower than `maxWait`
  * still gets its answer on screen. `follow` goes on listening after something was found too, for small events that
- * change while the page is open (a live stream).
+ * change while the page is open (a live stream). `enough` says when what was found will do (default: anything), for a
+ * filter that asks for several events at once.
  */
 export function newestFrom(
   ndk: NDK,
@@ -62,6 +63,7 @@ export function newestFrom(
     onEvent,
     signal,
     follow = false,
+    enough,
   }: {
     pool?: NDK['pool'];
     maxWait?: number;
@@ -69,12 +71,14 @@ export function newestFrom(
     onEvent?: (event: NDKEvent) => void;
     signal?: AbortSignal;
     follow?: boolean;
+    enough?: () => boolean;
   } = {}
 ): Promise<NDKEvent | null> {
   if (signal?.aborted) return Promise.resolve(null);
   return new Promise((resolve) => {
     const waiting = new Set([...relaySet.relays].map((r) => r.url));
     let newest: NDKEvent | null = null;
+    const willDo = enough ?? (() => newest !== null);
     let over = false;
     // closeOnEose off: with it, NDK ends the whole subscription on its own early rule.
     const sub = ndk.subscribe(
@@ -91,7 +95,7 @@ export function newestFrom(
       resolve(newest);
     };
     const watch = settleWatch(waiting.size, () => {
-      if (newest) finish();
+      if (willDo()) finish();
       else onEmpty?.();
     });
     const done = (url: string, how: 'answered' | 'failed') => {
@@ -113,7 +117,7 @@ export function newestFrom(
     sub.on('event', (event: NDKEvent) => {
       if (!newest || (event.created_at ?? 0) > (newest.created_at ?? 0)) newest = event;
       if (!signal?.aborted) onEvent?.(event);
-      if (watch.settled()) finish();
+      if (watch.settled() && willDo()) finish();
     });
     const eoseReceived = sub.eoseReceived.bind(sub);
     sub.eoseReceived = (relay: NDKRelay) => {
@@ -223,20 +227,6 @@ export async function findByPerson(
     own,
     own.then((event) => event ?? (signal?.aborted ? null : lookElsewhere())),
   ]);
-}
-
-/**
- * A quoted note. The app's relays are asked the quick way first (cached, and several notes in one request); only when
- * that comes back empty is every relay waited for, and the link's relay hints and the author's write relays asked.
- */
-export async function findNote(
-  ndk: NDK,
-  id: string,
-  author?: string,
-  { hints, allowed }: Pick<FindOptions, 'hints' | 'allowed'> = {}
-): Promise<NDKEvent | null> {
-  const quick = await ndk.fetchEvent(id).catch(() => null);
-  return quick ?? findByPerson(ndk, { ids: [id] }, author, { hints, allowed });
 }
 
 /** The post at an address (an article, a listing, ...). */

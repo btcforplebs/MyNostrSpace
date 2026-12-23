@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { useNostr } from '../../context/NostrContext';
 import { type NDKFilter, NDKEvent, NDKSubscriptionCacheUsage } from '@nostr-dev-kit/ndk';
 import { Navbar } from '../Shared/Navbar';
+import { badgeId } from '../../lib/badges/badgeRules';
 import { fallbackOnce, webPicture } from '../../lib/media/pictures';
 import { SEO } from '../Shared/SEO';
 import { useCustomLayout } from '../../hooks/useCustomLayout';
@@ -54,10 +55,7 @@ export const BadgesPage = () => {
     setCreating(true);
     try {
       // Generate a unique d-tag from name
-      const dTag = badgeName
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/(^-|-$)/g, '');
+      const dTag = badgeId(badgeName);
 
       const event = new NDKEvent(ndk);
       event.kind = 30009;

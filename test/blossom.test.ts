@@ -2,7 +2,9 @@
 // Throwaway key; the network is a fake fetch.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import NDK, { NDKPrivateKeySigner } from '@nostr-dev-kit/ndk';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import NDK, { NDKEvent, NDKPrivateKeySigner } from '@nostr-dev-kit/ndk';
 import { hasLocation, withoutLocation, LOCATION_FAILURE } from '../src/lib/media/mediaPrivacy.ts';
 import {
   precheckAllows,
@@ -11,6 +13,7 @@ import {
   uploadAuthTemplate,
 } from '../src/lib/media/blossomRules.ts';
 import { uploadToBlossom } from '../src/services/blossom.ts';
+import { fakeRelay } from './support/fakeRelay.ts';
 
 /** A minimal JPEG whose EXIF has a GPS IFD (latitude) and an orientation entry. */
 function jpegWithGps(): Uint8Array {
@@ -197,4 +200,49 @@ test('upload: every server refusing says why', async () => {
     }),
     /a\.example: auth expired/
   );
+});
+
+test("an upload without a server list goes to the user's own servers first (the page background too)", async () => {
+  const signer = NDKPrivateKeySigner.generate();
+  const own = new NDKEvent(undefined, {
+    kind: 10063,
+    created_at: 1700000000,
+    pubkey: signer.pubkey,
+    content: '',
+    tags: [['server', 'https://mine.example']],
+  });
+  await own.sign(signer);
+  const relay = await fakeRelay([own.rawEvent() as never]);
+  const ndk = new NDK({ signer, explicitRelayUrls: [relay.url] });
+  await ndk.connect(2000);
+  const asked: string[] = [];
+  const fetch = (async (url: string, init: RequestInit) => {
+    asked.push(`${init.method} ${url}`);
+    if (init.method === 'HEAD') return new Response(null, { status: 200 });
+    const hash = [
+      ...new Uint8Array(
+        await crypto.subtle.digest('SHA-256', init.body as Uint8Array<ArrayBuffer>)
+      ),
+    ]
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+    return Response.json({ sha256: hash, url: `https://mine.example/${hash}.png` });
+  }) as typeof globalThis.fetch;
+  try {
+    const file = new File([new Uint8Array([1, 2, 3])], 'bg.png', { type: 'image/png' });
+    const up = await uploadToBlossom(ndk, file, undefined, { fetch });
+    assert.equal(up.server, 'https://mine.example');
+    assert.deepEqual(asked, [
+      'HEAD https://mine.example/upload',
+      'PUT https://mine.example/upload',
+    ]);
+  } finally {
+    for (const r of ndk.pool.relays.values()) r.disconnect();
+    await relay.close();
+  }
+  const editor = readFileSync(
+    join(import.meta.dirname, '../src/components/Customization/LayoutEditor.tsx'),
+    'utf8'
+  );
+  assert.match(editor, /uploadToBlossom\(ndk, file\)/);
 });

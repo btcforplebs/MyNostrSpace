@@ -53,10 +53,8 @@ export const LayoutEditor = () => {
     setStatus('Uploading background image...');
 
     try {
-      // Determine best server. Defaulting to one for now.
-      // Ideally we check NIP-65 or use a discovered one.
-      const server = 'https://nostr.build';
-      const result = await uploadToBlossom(ndk, file, [server]);
+      // The user's own media servers, then the defaults (nostr.build itself takes no uploads from other sites).
+      const result = await uploadToBlossom(ndk, file);
 
       setStatus('Image uploaded! Appending CSS.');
 

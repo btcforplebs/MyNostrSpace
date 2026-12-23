@@ -173,6 +173,7 @@ const NAMES: Record<number, string> = {
   10000: 'mute list',
   10002: 'relay list',
   10050: 'DM relay list',
+  10063: 'media server list',
   // Only written with one `d` each here: d=top8, d=mynostrspace_v1, d=mynostrspace_layout (utils/addressableWrite.ts).
   30000: 'Top 8',
   30001: 'extended profile details',

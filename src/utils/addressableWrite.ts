@@ -1,21 +1,44 @@
-// Signing and sending one of the account's own whole-event addressable saves (Top 8, extended profile details) by
+// Signing and sending one of the account's own whole-event addressable saves (Top 8, extended profile details, media servers) by
 // the rule in addressable.ts: re-read from the relays right before signing, refuse when the read isn't trustworthy
 // or the relays hold a copy other than the one the page loaded, date it after the old copy, and send it to the
 // account's write relays plus the app's relays (where earlier saves went).
 import { NDKEvent, NDKRelaySet, type NDKKind } from '@nostr-dev-kit/ndk';
 import type NDK from '@nostr-dev-kit/ndk';
-import { ListNotSaved, nextCreatedAt, type ListEvent } from './listSafety.ts';
+import {
+  ListNotSaved,
+  nextCreatedAt,
+  readRefusal,
+  type ListEvent,
+  type Refusal,
+} from './listSafety.ts';
 import { readOwnList, type AskRelay } from './listRead.ts';
 import { addressableRefusal, type Loaded } from './addressable.ts';
 
 export interface AddressableSave {
   kind: number;
-  d: string;
+  /** Left out for a plain replaceable kind (10063). */
+  d?: string;
   /** The copy the page loaded (null: it loaded "none"; undefined: it never finished loading). */
   loaded: Loaded | undefined;
   /** Builds the new event from the fresh copy (the one the page loaded). */
   build: (base: ListEvent | undefined) => { tags: string[][]; content: string };
   ask?: AskRelay;
+}
+
+/**
+ * The account's own copy as its relays hold it now, for a page to fill its form from. `loaded` is set only when
+ * enough of the account's own relays really answered (the same rule a save uses), so a page that keeps Save off
+ * without it can't save over a list it never saw. Otherwise `refusal` says why; `event` may still be shown.
+ */
+export async function loadOwnAddressable(
+  ndk: NDK,
+  pubkey: string,
+  { kind, d, ask }: { kind: number; d?: string; ask?: AskRelay }
+): Promise<{ loaded?: Loaded; event?: ListEvent; refusal?: Refusal }> {
+  const { read } = await readOwnList(pubkey, kind, { ask, lookup: [...ndk.explicitRelayUrls], d });
+  const refusal = readRefusal(kind, read);
+  if (refusal) return { event: read.base, refusal };
+  return { event: read.base, loaded: read.base ? { id: read.base.id } : null };
 }
 
 /** -> the signed and sent event. Throws ListNotSaved (nothing signed, `.latest` = the relays' copy) when refused. */

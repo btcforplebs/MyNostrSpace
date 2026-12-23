@@ -1,8 +1,15 @@
 import { useState, useEffect } from 'react';
 import { useNostr } from '../../context/NostrContext';
 import { Navbar } from '../Shared/Navbar';
-import { NDKEvent, NDKKind } from '@nostr-dev-kit/ndk';
-import { getBlossomServers } from '../../services/blossom';
+import { getUserServers } from '../../services/blossom';
+import {
+  MEDIA_SERVERS_KIND,
+  mediaServersOf,
+  mediaServerTags,
+  type Loaded,
+} from '../../utils/addressable';
+import { loadOwnAddressable, saveOwnAddressable } from '../../utils/addressableWrite';
+import { ListNotSaved } from '../../utils/listSafety';
 import { isOnion, APP_RELAYS } from '../../utils/relay';
 
 export const SettingsPage = () => {
@@ -12,11 +19,42 @@ export const SettingsPage = () => {
   const [newBlossomServer, setNewBlossomServer] = useState('');
   const [isSavingBlossom, setIsSavingBlossom] = useState(false);
 
-  // Fetch Blossom Servers on mount
+  /** The saved list this page was filled from: undefined until the user's relays really answered, and Save stays off
+   *  until then (kind 10063 is replaceable: a save made on an unloaded list wiped the real one). */
+  const [loadedServers, setLoadedServers] = useState<Loaded | undefined>(undefined);
+  const [serversProblem, setServersProblem] = useState('');
+  const [serversTry, setServersTry] = useState(0);
+  const pubkey = user?.pubkey;
+
   useEffect(() => {
-    if (!ndk || !user) return;
-    getBlossomServers(ndk, user.pubkey).then(setBlossomServers);
-  }, [ndk, user]);
+    if (!ndk || !pubkey) return;
+    let over = false;
+    let checked = false;
+    setLoadedServers(undefined);
+    setServersProblem('');
+    setBlossomServers([]);
+    // The quick lookup only shows the list early; it can't tell "no list" from "no answer".
+    void getUserServers(ndk, pubkey).then((servers) => {
+      if (!over && !checked && servers.length) setBlossomServers(servers);
+    });
+    loadOwnAddressable(ndk, pubkey, { kind: MEDIA_SERVERS_KIND })
+      .then(({ loaded, event, refusal }) => {
+        if (over) return;
+        if (event || !refusal) {
+          checked = true;
+          setBlossomServers(mediaServersOf(event?.tags));
+        }
+        setLoadedServers(loaded);
+        if (refusal) setServersProblem(refusal.text);
+      })
+      .catch((e) => {
+        console.error('Failed to load media servers:', e);
+        if (!over) setServersProblem('Your media server list could not be loaded.');
+      });
+    return () => {
+      over = true;
+    };
+  }, [ndk, pubkey, serversTry]);
 
   const handleAddRelay = () => {
     if (!newRelay) return;
@@ -75,17 +113,39 @@ export const SettingsPage = () => {
   };
 
   const saveBlossomServers = async () => {
-    if (!ndk || !user) return;
+    if (!ndk || !user || isSavingBlossom || loadedServers === undefined) return;
+    if (blossomServers.length === 0) {
+      if (loadedServers === null) {
+        alert('Add a server first. Until then the default servers are used.');
+        return;
+      }
+      if (!confirm('Remove every server from your list? Uploads will use the default servers.'))
+        return;
+    }
     setIsSavingBlossom(true);
     try {
-      const event = new NDKEvent(ndk);
-      event.kind = 10063 as NDKKind;
-      event.content = '';
-      event.tags = blossomServers.map((s) => ['server', s]);
-      await event.publish();
+      // Re-reads the user's relays first and refuses when they hold another list than the one loaded here, or
+      // didn't answer (utils/addressableWrite.ts).
+      const event = await saveOwnAddressable(ndk, {
+        kind: MEDIA_SERVERS_KIND,
+        loaded: loadedServers,
+        build: (base) => ({
+          tags: mediaServerTags(base, blossomServers),
+          content: base?.content ?? '',
+        }),
+      });
+      setLoadedServers({ id: event.id });
       alert('Blossom servers saved to your profile!');
     } catch (error) {
       console.error('Failed to save Blossom servers:', error);
+      if (
+        error instanceof ListNotSaved &&
+        error.latest &&
+        (error.code === 'changed' || error.code === 'notLoaded')
+      ) {
+        setBlossomServers(mediaServersOf(error.latest.tags));
+        setLoadedServers({ id: error.latest.id });
+      }
       alert('Failed to save servers: ' + (error instanceof Error ? error.message : String(error)));
     } finally {
       setIsSavingBlossom(false);
@@ -150,15 +210,22 @@ export const SettingsPage = () => {
                 placeholder="https://blossom.example.com"
                 value={newBlossomServer}
                 onChange={(e) => setNewBlossomServer(e.target.value)}
+                disabled={loadedServers === undefined}
                 onKeyDown={(e) => e.key === 'Enter' && handleAddBlossom()}
                 style={{ color: 'black', background: 'white' }}
               />
-              <button onClick={handleAddBlossom}>Add Server</button>
+              <button onClick={handleAddBlossom} disabled={loadedServers === undefined}>
+                Add Server
+              </button>
             </div>
             <div className="item-list">
               {blossomServers.length === 0 ? (
                 <div style={{ padding: '10px', color: '#888', fontStyle: 'italic' }}>
-                  No servers configured. Using defaults.
+                  {loadedServers !== undefined
+                    ? 'No servers configured. Using defaults.'
+                    : serversProblem
+                      ? 'Not loaded.'
+                      : 'Loading your servers...'}
                 </div>
               ) : (
                 Array.from(new Set(blossomServers)).map((url) => (
@@ -166,18 +233,30 @@ export const SettingsPage = () => {
                     <span className="item-url" style={{ color: '#333' }}>
                       {url}
                     </span>
-                    <button className="remove-btn" onClick={() => handleRemoveBlossom(url)}>
+                    <button
+                      className="remove-btn"
+                      disabled={loadedServers === undefined}
+                      onClick={() => handleRemoveBlossom(url)}
+                    >
                       Remove
                     </button>
                   </div>
                 ))
               )}
             </div>
+            {serversProblem && (
+              <p role="alert" style={{ color: '#c33', fontSize: '9pt' }}>
+                {serversProblem}{' '}
+                <button className="reset-btn" onClick={() => setServersTry((n) => n + 1)}>
+                  Try again
+                </button>
+              </p>
+            )}
             <div className="save-section" style={{ marginTop: '20px', textAlign: 'right' }}>
               <button
                 className="save-btn"
                 onClick={saveBlossomServers}
-                disabled={isSavingBlossom}
+                disabled={isSavingBlossom || loadedServers === undefined}
                 style={{
                   background: '#6699cc',
                   color: 'white',
@@ -283,7 +362,7 @@ export const SettingsPage = () => {
                     padding: 3px 10px;
                     cursor: pointer;
                 }
-                .save-btn:disabled {
+                .add-item-box button:disabled, .remove-btn:disabled, .save-btn:disabled {
                     opacity: 0.5;
                     cursor: not-allowed;
                 }

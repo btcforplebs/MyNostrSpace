@@ -18,6 +18,9 @@ export const EXTENDED_D = 'mynostrspace_v1';
 export const LAYOUT_KIND = 30078;
 export const LAYOUT_D = 'mynostrspace_layout';
 
+/** The account's Blossom media servers (BUD-03): replaceable without a `d`, saved whole by Settings. */
+export const MEDIA_SERVERS_KIND = 10063;
+
 /** The copy a page loaded: an event id, or null when the page loaded "you have none". */
 export type Loaded = Pick<ListEvent, 'id'> | null;
 
@@ -59,6 +62,21 @@ export function top8People(tags: string[][] | undefined): string[] {
     if (out.length === 8) break;
   }
   return out;
+}
+
+/** The servers a kind 10063 names, in order, each once, exactly as written. */
+export function mediaServersOf(tags: string[][] | undefined): string[] {
+  const urls = (tags ?? []).filter((t) => t[0] === 'server' && t[1]?.trim()).map((t) => t[1]);
+  return [...new Set(urls)];
+}
+
+/** The new kind 10063's tags: the base's other tags kept, then one `server` tag for each of `servers`. */
+export function mediaServerTags(
+  base: Pick<ListEvent, 'tags'> | undefined,
+  servers: string[]
+): string[][] {
+  const kept = (base?.tags ?? []).filter((t) => t[0] !== 'server').map((t) => [...t]);
+  return [...kept, ...[...new Set(servers)].map((s) => ['server', s])];
 }
 
 /**

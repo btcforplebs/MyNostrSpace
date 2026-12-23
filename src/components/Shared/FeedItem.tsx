@@ -14,6 +14,7 @@ import { isBlockedUser, hasBlockedKeyword } from '../../utils/blockedUsers';
 import { MentionInput } from './MentionInput';
 import { extractMentions } from '../../utils/mentions';
 import { publishWithDiscovery } from '../../utils/publishWithDiscovery';
+import { findNote } from '../../lib/requests/findEvent';
 
 interface FeedItemProps {
   event: NDKEvent;
@@ -87,19 +88,28 @@ const FeedItemInner: React.FC<FeedItemProps> = ({ event, hideThreadButton = fals
     return null;
   });
 
+  /** The post isn't on any relay it could be on. */
+  const [repostMissing, setRepostMissing] = useState(false);
+
   useEffect(() => {
-    if (event.kind === 6 && ndk && !repostEvent) {
-      const targetId = event.tags.find((t: string[]) => t[0] === 'e')?.[1];
-      if (!targetId) return;
-      ndk
-        .fetchEvent(targetId)
-        .then((ev) => {
-          if (ev) setRepostEvent(ev);
-        })
-        .catch((error) => {
-          console.error('Failed to fetch reposted event:', error);
-        });
-    }
+    if (event.kind !== 6 || !ndk || repostEvent) return;
+    let over = false;
+    const [, targetId, hint] = event.tags.find((t: string[]) => t[0] === 'e') ?? [];
+    const author = event.tags.find((t: string[]) => t[0] === 'p')?.[1];
+    void (
+      targetId
+        ? findNote(ndk, targetId, author, { hints: hint ? [hint] : [] })
+        : Promise.resolve(null)
+    )
+      .catch(() => null)
+      .then((ev) => {
+        if (over) return;
+        if (ev) setRepostEvent(ev);
+        else setRepostMissing(true);
+      });
+    return () => {
+      over = true;
+    };
   }, [event, ndk, repostEvent]);
 
   const moodMatch = event.content.match(/^Mood: (.*?)\n\n/);
@@ -217,7 +227,7 @@ const FeedItemInner: React.FC<FeedItemProps> = ({ event, hideThreadButton = fals
               color: '#888',
             }}
           >
-            Loading reposted content...
+            {repostMissing ? 'The reposted post was not found.' : 'Loading reposted content...'}
           </div>
         )}
       </div>

@@ -1,139 +1,78 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useNostr } from '../../context/NostrContext';
-import { NDKEvent, NDKKind, type NDKFilter } from '@nostr-dev-kit/ndk';
+import { NDKEvent, NDKKind, type NDKFilter, type NDKSubscription } from '@nostr-dev-kit/ndk';
 import { Navbar } from '../Shared/Navbar';
 // ReactPlayer removed in favor of native hls.js implementation
 import Hls from 'hls.js';
 import { ChatMessage } from './ChatMessage';
 import { APP_RELAYS } from '../../utils/relay';
+import { useLiveEvent } from '../../hooks/useLiveEvent';
 import { publishWithDiscovery } from '../../utils/publishWithDiscovery';
 import './LiveStreamPage.css';
 import { requestZapInvoice } from '../../lib/zaps/requestZap';
 
-const CONNECTION_TIMEOUT = 10000;
-
 export const LiveStreamPage = () => {
   const { pubkey, identifier } = useParams();
   const dTag = identifier;
-  const { ndk, isLoading, user, login } = useNostr();
+  const { ndk, user, login } = useNostr();
+  const [retryCount, setRetryCount] = useState(0);
+  const { event: streamEvent, missing } = useLiveEvent([30311], pubkey, identifier, retryCount);
   const [streamerProfile, setStreamerProfile] = useState<
     import('@nostr-dev-kit/ndk').NDKUserProfile | null
   >(null);
-  const [streamEvent, setStreamEvent] = useState<NDKEvent | null>(null);
-  const streamEventRef = useRef<NDKEvent | null>(null);
-  const [streamUrl, setStreamUrl] = useState<string | null>(null);
+  const streamUrl = streamEvent?.getMatchingTags('streaming')[0]?.[1] || null;
   const [chatMessages, setChatMessages] = useState<NDKEvent[]>([]);
   const [isVideoReady, setIsVideoReady] = useState(false);
-  const [connectionStatus, setConnectionStatus] = useState<string>('Initializing...');
+  const connectionStatus = missing ? 'Nothing found. Check relays or URL?' : 'Searching...';
   const [chatInput, setChatInput] = useState('');
   const [sending, setSending] = useState(false);
   const [isZapping, setIsZapping] = useState(false);
   const [zapInvoice, setZapInvoice] = useState<string | null>(null);
 
-  const subRef = useRef<import('@nostr-dev-kit/ndk').NDKSubscription | null>(null);
   const chatWindowRef = useRef<HTMLDivElement>(null);
   const chatBottomRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
-  const connectionRef = useRef(false);
-  const [retryCount, setRetryCount] = useState(0);
 
   const handleRetry = () => {
-    setConnectionStatus('Retrying connection...');
-    connectionRef.current = false;
     setRetryCount((prev) => prev + 1);
   };
 
+  // The real host (p tag) or, without one, the author
+  const hostPubkey = streamEvent
+    ? streamEvent.getMatchingTags('p')[0]?.[1] || streamEvent.pubkey
+    : undefined;
   useEffect(() => {
-    if (isLoading || !ndk || !pubkey || !dTag) return;
-
-    let isMounted = true;
-
-    const fetchData = async () => {
-      // Prevent double-execution in Strict Mode
-      if (connectionRef.current) return;
-      connectionRef.current = true;
-
-      const cleanPubkey = pubkey.toLowerCase();
-      const cleanDTag = dTag.toLowerCase();
-
-      setConnectionStatus('Connecting...');
-
-      try {
-        // Short wait to ensure socket stability
-        await new Promise((r) => setTimeout(r, 1000));
-      } catch (e) {
-        console.warn('Discovery: Stabilization wait error', e);
-      }
-
-      const connectedCount = ndk.pool.connectedRelays().length;
-      console.log(`Discovery: Connected to ${connectedCount} relays.`);
-
-      if (!isMounted) return;
-
-      // We search for the stream in two ways:
-      // 1. The URL pubkey is the signer (standard)
-      // 2. The URL pubkey is the host (p-tag), which LandingPage prefers
-      const streamFilter: NDKFilter[] = [
-        { kinds: [30311 as NDKKind], authors: [cleanPubkey], '#d': [cleanDTag] },
-        { kinds: [30311 as NDKKind], '#p': [cleanPubkey], '#d': [cleanDTag] },
-      ];
-
-      setConnectionStatus('Searching...');
-
-      // Subscription
-      console.log(`Discovery(Sub): Starting subscription for ${cleanPubkey} / ${cleanDTag}...`);
-
-      const sub = ndk.subscribe(streamFilter, {
-        closeOnEose: false,
-        subId: `sub-stream-${Date.now()}`,
-      });
-
-      sub.on('event', (e) => {
-        console.log('Discovery: Stream found via sub from:', e.relay?.url || 'unknown');
-        if (isMounted) handleStreamEvent(e);
-        sub.stop();
-      });
-
-      // Timeout
-      setTimeout(() => {
-        if (isMounted && !streamEventRef.current) {
-          setConnectionStatus('Nothing found. Check relays or URL?');
-          console.warn('Discovery: Subscription timed out.');
-        }
-        sub.stop();
-      }, CONNECTION_TIMEOUT);
+    if (!ndk || !hostPubkey) return;
+    let over = false;
+    setStreamerProfile(null);
+    ndk
+      .getUser({ pubkey: hostPubkey })
+      .fetchProfile()
+      .then((profile) => {
+        if (!over) setStreamerProfile(profile);
+      })
+      .catch((e) => console.warn('Failed to fetch profile', e));
+    return () => {
+      over = true;
     };
+  }, [ndk, hostPubkey]);
 
-    const handleStreamEvent = async (event: NDKEvent) => {
-      if (!isMounted) return;
-      setStreamEvent(event);
-      streamEventRef.current = event;
-      setConnectionStatus('Loading broadcast data...');
-      const url = event.getMatchingTags('streaming')[0]?.[1];
-      setStreamUrl(url || null);
+  // Chat is tagged with the stream event's author, not the host. A newer copy of the same stream keeps its chat.
+  const chatAddress = streamEvent
+    ? `30311:${streamEvent.pubkey}:${streamEvent.getMatchingTags('d')[0]?.[1] || dTag}`
+    : undefined;
+  useEffect(() => {
+    if (!ndk || !chatAddress) return;
+    let over = false;
+    let sub: NDKSubscription | undefined;
+    setChatMessages([]);
 
-      // Determine the real host (p tag) or default to author
-      const hostPubkey = event.getMatchingTags('p')[0]?.[1] || event.pubkey;
-
-      // Fetch streamer profile manually
-      const streamer = ndk.getUser({ pubkey: hostPubkey });
-      try {
-        const profile = await streamer.fetchProfile();
-        if (isMounted) setStreamerProfile(profile);
-      } catch (e) {
-        console.warn('Failed to fetch profile', e);
-      }
-
-      // Subscribe to chat
-      // Use stream event author's pubkey for the a tag filter (this is how chat messages are tagged)
-      const streamAuthor = event.pubkey;
-      const streamDTag = event.getMatchingTags('d')[0]?.[1] || dTag;
-      const aTag = `30311:${streamAuthor}:${streamDTag}`;
+    const openChat = async () => {
       const chatFilter: NDKFilter = {
         kinds: [1311 as NDKKind, 9735 as NDKKind],
-        '#a': [aTag],
+        '#a': [chatAddress],
         limit: 100,
       };
 
@@ -154,26 +93,25 @@ export const LiveStreamPage = () => {
 
       // Wait a bit for relays to connect before subscribing
       await Promise.race([Promise.all(relayPromises), new Promise((r) => setTimeout(r, 2000))]);
+      if (over) return;
 
-      const sub = ndk.subscribe(chatFilter, { closeOnEose: false });
+      sub = ndk.subscribe(chatFilter, { closeOnEose: false });
       sub.on('event', (msg: NDKEvent) => {
-        if (!isMounted) return;
+        if (over) return;
         setChatMessages((prev) => {
           if (prev.find((m) => m.id === msg.id)) return prev;
           const newMsgs = [...prev, msg].sort((a, b) => (a.created_at || 0) - (b.created_at || 0));
           return newMsgs;
         });
       });
-      subRef.current = sub;
     };
 
-    fetchData();
-
+    void openChat();
     return () => {
-      isMounted = false;
-      if (subRef.current) subRef.current.stop();
+      over = true;
+      sub?.stop();
     };
-  }, [ndk, pubkey, dTag, isLoading, retryCount]);
+  }, [ndk, chatAddress]);
 
   // Auto-scroll chat
   useEffect(() => {

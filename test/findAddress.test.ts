@@ -202,6 +202,28 @@ test('nothing found keeps listening for a late answer until the page is left', a
   });
 });
 
+test('a followed event (a live stream) still changes after the first copy was found', async () => {
+  const quick = [await fakeRelay([follows(1)]), await fakeRelay([follows(1)])];
+  const slow = await fakeRelay([follows(2, 1700000001)], 'normal', 700);
+  await fresh([...quick, slow], await fakeRelay(), async (ndk) => {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    for (const follow of [false, true]) {
+      const seen: number[] = [];
+      const page = new AbortController();
+      const urls = [...quick, slow].map((r) => r.url);
+      await newestFrom(ndk, CONTACTS, NDKRelaySet.fromRelayUrls(urls, ndk), {
+        signal: page.signal,
+        follow,
+        onEvent: (e) => seen.push(e.tags.length),
+      });
+      if (!follow) assert.deepEqual(seen, [1]); // the slow relay is still connecting
+      await wait(1000);
+      assert.equal(seen.at(-1), follow ? 2 : 1);
+      page.abort();
+    }
+  });
+});
+
 test("the mention box and the Follow button don't fetch a contact list with the page", () => {
   const src = (p: string) =>
     readFileSync(join(import.meta.dirname, '../src/components', p), 'utf8');

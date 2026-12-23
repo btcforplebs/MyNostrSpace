@@ -48,7 +48,8 @@ export const relaySetFrom = (urls: string[], ndk: NDK): NDKRelaySet | null => {
  *
  * `onEvent` gets every copy as it arrives (any order), so a screen can paint the first one. With a `signal` the
  * lookup ends when it aborts, and one that found nothing goes on listening until then: a relay slower than `maxWait`
- * still gets its answer on screen.
+ * still gets its answer on screen. `follow` goes on listening after something was found too, for small events that
+ * change while the page is open (a live stream).
  */
 export function newestFrom(
   ndk: NDK,
@@ -60,12 +61,14 @@ export function newestFrom(
     onEmpty,
     onEvent,
     signal,
+    follow = false,
   }: {
     pool?: NDK['pool'];
     maxWait?: number;
     onEmpty?: () => void;
     onEvent?: (event: NDKEvent) => void;
     signal?: AbortSignal;
+    follow?: boolean;
   } = {}
 ): Promise<NDKEvent | null> {
   if (signal?.aborted) return Promise.resolve(null);
@@ -84,7 +87,7 @@ export function newestFrom(
       over = true;
       clearTimeout(cap);
       pool.off('relay:disconnect', onDrop);
-      if (newest || !signal || signal.aborted) sub.stop();
+      if (!signal || signal.aborted || (newest && !follow)) sub.stop();
       resolve(newest);
     };
     const watch = settleWatch(waiting.size, () => {
@@ -165,6 +168,7 @@ export interface FindOptions {
   /** See newestFrom. */
   onEvent?: (event: NDKEvent) => void;
   signal?: AbortSignal;
+  follow?: boolean;
 }
 
 /**
@@ -176,7 +180,7 @@ export async function findByPerson(
   ndk: NDK,
   filter: NDKFilter | NDKFilter[],
   pubkey: string,
-  { hints = [], allowed = strangerRelays, onEvent, signal }: FindOptions = {}
+  { hints = [], allowed = strangerRelays, onEvent, signal, follow }: FindOptions = {}
 ): Promise<NDKEvent | null> {
   const on = (urls: string[], most: number) => {
     const elsewhere = allowed(urls).filter((url) => !isOwnRelay(ndk, url));
@@ -196,6 +200,7 @@ export async function findByPerson(
     onEmpty: () => void (signal?.aborted || lookElsewhere()),
     onEvent,
     signal,
+    follow,
   });
   return firstFound([
     own,

@@ -88,7 +88,8 @@ export const SearchPage = () => {
       results: (events: Set<NDKEvent>) => SearchResult[],
       show: (found: SearchResult[]) => void
     ) =>
-      fetchEventsSettled(ndk, { ...filter, search: query }, relays)
+      // groupable off: NDK would send both as one request, answered when the slower half is done.
+      fetchEventsSettled(ndk, { ...filter, search: query }, { ...relays, groupable: false })
         .then(results)
         .catch((err) => {
           console.error('Search failed', err);

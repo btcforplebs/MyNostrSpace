@@ -12,6 +12,7 @@ import { useNostr } from '../../context/NostrContext';
 import { WavlakePlayer } from '../Music/WavlakePlayer';
 import { ContactBox } from './ContactBox';
 import { Navbar } from '../Shared/Navbar';
+import { NotFound } from '../Shared/NotFound';
 import { RichTextRenderer } from '../Shared/RichTextRenderer';
 import { SEO } from '../Shared/SEO';
 import { useLightbox } from '../../context/LightboxContext';
@@ -156,7 +157,15 @@ const ProfilePage = () => {
     );
   }
 
-  if (hexPubkey && isBlockedUser(hexPubkey)) {
+  if (!hexPubkey)
+    return (
+      <NotFound
+        title="Profile Not Found"
+        text={`We couldn't find anyone called "${identifier}". Check the spelling, or search for them.`}
+      />
+    );
+
+  if (isBlockedUser(hexPubkey)) {
     return (
       <div className="profile-container">
         <Navbar />

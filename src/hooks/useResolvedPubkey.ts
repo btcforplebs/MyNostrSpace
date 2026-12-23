@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useNostr } from '../context/NostrContext';
 import { fetchEventsSettled } from '../lib/relays/fetchSettled';
+import { askAside } from '../lib/relays/asidePool';
+import { personNamed } from '../lib/profile/nameLookup';
+import { APP_RELAYS } from '../utils/relay';
+import type { NDKEvent } from '@nostr-dev-kit/ndk';
 import { nip19 } from 'nostr-tools';
 
 function decodeNow(identifier?: string): string | null {
@@ -39,6 +43,7 @@ export const useResolvedPubkey = (identifier?: string) => {
     let cancelled = false;
     const resolve = async () => {
       setLoading(true);
+      setHexPubkey(null); // another name's person
       try {
         if (identifier.includes('@')) {
           // NIP-05: must use the async resolver. ndk.getUser({ nip05 }) does not
@@ -54,35 +59,28 @@ export const useResolvedPubkey = (identifier?: string) => {
           // It's a hex pubkey
           if (!cancelled) setHexPubkey(identifier);
         } else {
-          // Try to search for it as a name (Search fallback)
-          // This allows /p/Tom to work by finding a user named Tom
-          const users = await fetchEventsSettled(ndk, {
-            kinds: [0],
-            search: identifier,
-            limit: 10,
-          });
-
-          if (users.size > 0) {
-            // Find the one that matches best (e.g. name or displayName equals identifier)
-            const match = Array.from(users).find((e) => {
-              try {
-                const p = JSON.parse(e.content);
-                return (
-                  p.name?.toLowerCase() === identifier.toLowerCase() ||
-                  p.display_name?.toLowerCase() === identifier.toLowerCase()
-                );
-              } catch {
-                return false;
+          // A name (/p/Tom): the search relays are asked, and only that exact name opens. The feed relays ignore
+          // the search and send anyone.
+          const ask = askAside(ndk, APP_RELAYS.SEARCH);
+          const found: NDKEvent[] = [];
+          const show = () => {
+            const pubkey = personNamed(found, identifier);
+            if (pubkey && !cancelled) setHexPubkey((held) => held ?? pubkey);
+          };
+          if (ask) {
+            const events = await fetchEventsSettled(
+              ndk,
+              { kinds: [0], search: identifier, limit: 50 },
+              {
+                ...ask,
+                onLate: (e) => {
+                  found.push(e);
+                  show();
+                },
               }
-            });
-
-            if (cancelled) return;
-            if (match) {
-              setHexPubkey(match.pubkey);
-            } else {
-              // Just take the first one as a last resort
-              setHexPubkey(Array.from(users)[0].pubkey);
-            }
+            );
+            found.push(...events);
+            show();
           }
         }
       } catch (e) {

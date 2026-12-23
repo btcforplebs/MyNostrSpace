@@ -6,6 +6,7 @@ import {
   MEDIA_SERVERS_KIND,
   mediaServersOf,
   mediaServerTags,
+  loadedFrom,
   type Loaded,
 } from '../../utils/addressable';
 import { loadOwnAddressable, saveOwnAddressable } from '../../utils/addressableWrite';
@@ -134,17 +135,13 @@ export const SettingsPage = () => {
           content: base?.content ?? '',
         }),
       });
-      setLoadedServers({ id: event.id });
+      setLoadedServers(loadedFrom(event));
       alert('Blossom servers saved to your profile!');
     } catch (error) {
       console.error('Failed to save Blossom servers:', error);
-      if (
-        error instanceof ListNotSaved &&
-        error.latest &&
-        (error.code === 'changed' || error.code === 'notLoaded')
-      ) {
+      if (error instanceof ListNotSaved && error.latest) {
         setBlossomServers(mediaServersOf(error.latest.tags));
-        setLoadedServers({ id: error.latest.id });
+        setLoadedServers(loadedFrom(error.latest));
       }
       alert('Failed to save servers: ' + (error instanceof Error ? error.message : String(error)));
     } finally {

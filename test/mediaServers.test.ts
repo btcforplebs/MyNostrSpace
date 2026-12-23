@@ -6,7 +6,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import NDK, { NDKPrivateKeySigner } from '@nostr-dev-kit/ndk';
 import { finalizeEvent, generateSecretKey, getPublicKey, type Event } from 'nostr-tools/pure';
-import { MEDIA_SERVERS_KIND, mediaServersOf, mediaServerTags } from '../src/utils/addressable.ts';
+import {
+  MEDIA_SERVERS_KIND,
+  mediaServersOf,
+  mediaServerTags,
+  type Loaded,
+} from '../src/utils/addressable.ts';
 import { loadOwnAddressable, saveOwnAddressable } from '../src/utils/addressableWrite.ts';
 import type { AskRelay } from '../src/utils/listRead.ts';
 import { DEFAULT_BLOSSOM_SERVERS, getUserServers } from '../src/services/blossom.ts';
@@ -48,7 +53,7 @@ test('the list counts as loaded only when the own relays answered', async () => 
     loadOwnAddressable(ndk, pubkey, { kind, ask: answers(lists) });
 
   const ok = await load([saved, saved]);
-  assert.deepEqual(ok.loaded, { id: saved.id });
+  assert.deepEqual(ok.loaded, { id: saved.id, created_at: saved.created_at });
   assert.deepEqual(mediaServersOf(ok.event?.tags), ['https://a.example']);
   assert.equal((await load([null, null])).loaded, null); // really none
 
@@ -66,7 +71,7 @@ test('a save on a list that never loaded, or was changed elsewhere, signs nothin
   const saved = servers('https://a.example');
   const ndk = signedIn();
   let built = 0;
-  const save = (loaded: { id: string } | null | undefined, lists: (Event | null | 'down')[]) =>
+  const save = (loaded: Loaded | undefined, lists: (Event | null | 'down')[]) =>
     saveOwnAddressable(ndk, {
       kind,
       loaded,
@@ -75,8 +80,10 @@ test('a save on a list that never loaded, or was changed elsewhere, signs nothin
     });
   await assert.rejects(save(undefined, [saved, saved]), { code: 'notLoaded' });
   await assert.rejects(save(null, [saved, saved]), { code: 'notLoaded' });
-  await assert.rejects(save({ id: 'f'.repeat(64) }, [saved, saved]), { code: 'changed' });
-  await assert.rejects(save({ id: saved.id }, ['down', 'down']), { code: 'noAnswer' });
+  await assert.rejects(save({ id: 'f'.repeat(64), created_at: 1 }, [saved, saved]), {
+    code: 'changed',
+  });
+  await assert.rejects(save(saved, ['down', 'down']), { code: 'noAnswer' });
   assert.equal(built, 0);
 });
 

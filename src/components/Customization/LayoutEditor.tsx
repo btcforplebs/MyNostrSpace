@@ -8,6 +8,7 @@ import {
   LAYOUT_KIND,
   layoutRefusal,
   layoutTags,
+  loadedFrom,
   type Loaded,
 } from '../../utils/addressable';
 import { saveOwnAddressable } from '../../utils/addressableWrite';
@@ -36,7 +37,7 @@ export const LayoutEditor = () => {
         if (runRef.current !== run) return;
         if (event?.content?.trim()) setCode(event.content);
         // "None" from NDK may also be relays that never answered; the save re-reads and refuses then.
-        setLoaded(event ? { id: event.id } : null);
+        setLoaded(loadedFrom(event));
       })
       .catch((e) => {
         console.error('Failed to load existing layout', e);
@@ -96,17 +97,17 @@ export const LayoutEditor = () => {
         build: (base) => ({ tags: layoutTags(base), content: code }),
       });
       runRef.current++; // a page-load read still running must not put the old design back
-      setLoaded({ id: event.id });
+      setLoaded(loadedFrom(event));
       setStatus('Layout saved successfully! Go check your profile.');
     } catch (e: unknown) {
       console.error(e);
-      const { latest, code: why } = e as { latest?: ListEvent; code?: string };
+      const { latest } = e as { latest?: ListEvent };
       // Only when the relays hold another design: then theirs is shown (the message says so). A relay that
       // didn't answer keeps the edit in the box for a retry.
-      if (latest && (why === 'changed' || why === 'notLoaded')) {
+      if (latest) {
         runRef.current++;
         if (latest.content.trim()) setCode(latest.content);
-        setLoaded({ id: latest.id });
+        setLoaded(loadedFrom(latest));
       }
       setStatus(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
     } finally {

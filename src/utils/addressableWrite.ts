@@ -12,7 +12,7 @@ import {
   type Refusal,
 } from './listSafety.ts';
 import { readOwnList, type AskRelay } from './listRead.ts';
-import { addressableRefusal, type Loaded } from './addressable.ts';
+import { addressableRefusal, loadedFrom, type Loaded } from './addressable.ts';
 
 export interface AddressableSave {
   kind: number;
@@ -38,10 +38,14 @@ export async function loadOwnAddressable(
   const { read } = await readOwnList(pubkey, kind, { ask, lookup: [...ndk.explicitRelayUrls], d });
   const refusal = readRefusal(kind, read);
   if (refusal) return { event: read.base, refusal };
-  return { event: read.base, loaded: read.base ? { id: read.base.id } : null };
+  return { event: read.base, loaded: loadedFrom(read.base) };
 }
 
-/** -> the signed and sent event. Throws ListNotSaved (nothing signed, `.latest` = the relays' copy) when refused. */
+/**
+ * -> the signed and sent event. Throws ListNotSaved (nothing signed) when refused. `.latest` is set only when the page
+ * should show the relays' copy instead: enough relays answered and theirs is newer than the loaded one. In every other
+ * case the page keeps what it has; refilling it from an older copy would let the next save publish that.
+ */
 export async function saveOwnAddressable(ndk: NDK, opts: AddressableSave): Promise<NDKEvent> {
   const pubkey = ndk.activeUser?.pubkey;
   if (!pubkey) throw new Error('Not logged in.');
@@ -51,7 +55,11 @@ export async function saveOwnAddressable(ndk: NDK, opts: AddressableSave): Promi
     d: opts.d,
   });
   const refusal = addressableRefusal(opts.kind, read, opts.loaded);
-  if (refusal) throw new ListNotSaved(refusal, read.base);
+  if (refusal) {
+    const reload =
+      refusal.code === 'changed' || (refusal.code === 'notLoaded' && !readRefusal(opts.kind, read));
+    throw new ListNotSaved(refusal, reload ? read.base : undefined);
+  }
 
   const { tags, content } = opts.build(read.base);
   const event = new NDKEvent(ndk);

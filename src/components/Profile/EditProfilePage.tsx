@@ -8,7 +8,7 @@ import { Navbar } from '../Shared/Navbar';
 import { Top8Editor } from './Top8Editor';
 import { WavlakeSearch } from '../Music/WavlakeSearch';
 import { changedFields } from '../../utils/profileContent';
-import { moveItem, sameData, type Loaded } from '../../utils/addressable';
+import { loadedFrom, moveItem, sameData, type Loaded } from '../../utils/addressable';
 import { uploadToBlossom } from '../../services/blossom';
 
 type Track = { title: string; url: string; link?: string };
@@ -66,7 +66,7 @@ const EditProfilePage = () => {
     const data: ExtendedProfileData = ext.data ?? {};
     setExtFormData(data);
     setExtBase(data);
-    setExtFrom(ext.event ? { id: ext.event.id } : null);
+    setExtFrom(loadedFrom(ext.event));
   }, [ext.status, ext.data, ext.event, extTouched]);
 
   useEffect(() => {

@@ -158,6 +158,7 @@ export interface Refusal {
     | 'oneAnswer'
     | 'relays'
     | 'changed'
+    | 'older'
     | 'ahead'
     | 'notLoaded'
     | 'empty'

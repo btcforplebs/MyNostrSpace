@@ -5,6 +5,7 @@ import { NDKEvent, NDKKind } from '@nostr-dev-kit/ndk';
 import { WavlakePlayer } from '../Music/WavlakePlayer';
 import { Navbar } from '../Shared/Navbar';
 import { fallbackOnce } from '../../lib/media/pictures';
+import { withNewest } from '../../lib/content/newest';
 import './LandingPage.css';
 import { getProfile, wantProfiles } from '../../hooks/profileCache';
 import { saveSnapshot, snapKey, snapshotEvents } from '../../lib/requests/snapshotNdk';
@@ -78,11 +79,7 @@ export const LandingPage = () => {
         if (!isMounted) return;
 
         if (event.kind === NDKKind.Text) {
-          setGlobalEvents((prev) => {
-            if (prev.find((e) => e.id === event.id)) return prev;
-            const newList = [event, ...prev];
-            return newList.slice(0, 10);
-          });
+          setGlobalEvents((prev) => withNewest(prev, event, 10));
         }
 
         // Profiles for the displayed authors are resolved in one batched effect

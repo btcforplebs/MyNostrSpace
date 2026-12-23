@@ -5,6 +5,7 @@ import { fallbackOnce } from '../../lib/media/pictures';
 import './MarketplacePage.css';
 import { useNostr } from '../../context/NostrContext';
 import { APP_RELAYS } from '../../utils/relay';
+import { addressOf, applyChanges, NewestByAddress, type Change } from '../../lib/content/newest';
 
 interface Product {
   id: string;
@@ -218,44 +219,29 @@ export const MarketplacePage = () => {
         relaySet,
       });
 
-      let eventBuffer: Product[] = [];
+      const newest = new NewestByAddress();
+      let eventBuffer: Change<Product>[] = [];
       let isUpdatePending = false;
 
       const flushBuffer = () => {
         if (eventBuffer.length === 0) return;
-
-        setProducts((prev) => {
-          const newProducts = [...prev];
-          const seenIds = new Set(prev.map((p) => p.id));
-
-          let added = false;
-          for (const product of eventBuffer) {
-            if (!seenIds.has(product.id)) {
-              newProducts.push(product);
-              seenIds.add(product.id);
-              added = true;
-            }
-          }
-
-          if (!added) return prev;
-
-          return newProducts.sort((a, b) => {
-            return (b.event.created_at || 0) - (a.event.created_at || 0);
-          });
-        });
-
+        // React may run the update after the buffer below is emptied: it reads this copy.
+        const batch = eventBuffer;
         eventBuffer = [];
         isUpdatePending = false;
+        setProducts((prev) => applyChanges(prev, batch));
       };
 
       sub.on('event', (event: NDKEvent) => {
-        const product = parseProductEvent(event);
-        if (product) {
-          eventBuffer.push(product);
-          if (!isUpdatePending) {
-            isUpdatePending = true;
-            setTimeout(flushBuffer, 500);
-          }
+        if (!newest.offer(event)) return;
+        const sold = event.tagValue('status')?.toLowerCase() === 'sold';
+        eventBuffer.push({
+          address: addressOf(event),
+          item: sold ? null : parseProductEvent(event),
+        });
+        if (!isUpdatePending) {
+          isUpdatePending = true;
+          setTimeout(flushBuffer, 500);
         }
       });
 

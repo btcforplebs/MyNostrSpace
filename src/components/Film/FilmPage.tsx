@@ -90,9 +90,6 @@ export const FilmPage = () => {
   const [selectedMovie, setSelectedMovie] = useState<Movie | null>(null);
   const mountedRef = useRef(true);
 
-  // Use a ref for movies to check duplicates without dependency issues
-  const moviesRef = useRef<Set<string>>(new Set());
-
   const fetchMovies = useCallback((ndk: NDK) => {
     const filter: NDKFilter = {
       authors: [MOVIE_PUBKEY],
@@ -119,28 +116,20 @@ export const FilmPage = () => {
         return;
       }
 
+      // React may run the update after the buffer is emptied: it reads this copy.
+      const batch = eventBuffer;
+      eventBuffer = [];
+      isUpdatePending = false;
       setMovies((prev) => {
-        const newMovies = [...prev];
-        let added = false;
-
-        for (const movie of eventBuffer) {
-          if (!moviesRef.current.has(movie.id)) {
-            newMovies.push(movie);
-            moviesRef.current.add(movie.id);
-            added = true;
-          }
-        }
-
-        if (!added) return prev;
-
-        return newMovies.sort((a, b) => {
-          return (b.event.created_at || 0) - (a.event.created_at || 0);
-        });
+        const held = new Set(prev.map((m) => m.id));
+        const added = batch.filter((m) => !held.has(m.id) && held.add(m.id));
+        if (added.length === 0) return prev;
+        return [...prev, ...added].sort(
+          (a, b) => (b.event.created_at || 0) - (a.event.created_at || 0)
+        );
       });
 
       setLoading(false); // First batch received, stop loading spinner
-      eventBuffer = [];
-      isUpdatePending = false;
     };
 
     sub.on('event', (event: NDKEvent) => {

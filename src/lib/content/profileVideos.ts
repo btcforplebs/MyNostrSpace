@@ -9,16 +9,45 @@ export interface PostedVideo {
   thumb?: string;
 }
 
+/** Streamable's own pages: not videos, though they look like one. */
+const STREAMABLE_PAGES =
+  /^(about|account|blog|business|careers|contact|documentation|features|help|login|pricing|privacy|settings|signup|terms|upload)$/i;
+
 /** The player page for a YouTube, Vimeo or Streamable link; null for any other link. */
 export function videoEmbed(url: string): string | null {
-  const yt = url.match(
-    /(?:youtube\.com\/(?:watch\?(?:[^\s#]*&)?v=|shorts\/|live\/)|youtu\.be\/)([a-zA-Z0-9_-]+)/
-  );
-  if (yt) return `https://www.youtube.com/embed/${yt[1]}`;
-  const vimeo = url.match(/vimeo\.com\/(?:video\/)?(\d+)/);
-  if (vimeo) return `https://player.vimeo.com/video/${vimeo[1]}`;
-  const streamable = url.match(/streamable\.com\/(?:e\/)?([a-zA-Z0-9]+)/);
-  if (streamable) return `https://streamable.com/e/${streamable[1]}`;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  const host = u.hostname.replace(/^(www|m|music|player)\./, '');
+  const [first = '', second = ''] = u.pathname.split('/').filter(Boolean);
+  // What follows an id in running text ("...a_B-1).") isn't part of it.
+  const id = (s: string | null) => s?.match(/^[\w-]+/)?.[0];
+  if (host === 'youtube.com' || host === 'youtu.be') {
+    const video =
+      host === 'youtu.be'
+        ? id(first)
+        : first === 'watch'
+          ? id(u.searchParams.get('v'))
+          : /^(shorts|live|embed)$/.test(first) && id(second);
+    return video ? `https://www.youtube.com/embed/${video}` : null;
+  }
+  if (host === 'vimeo.com') {
+    const [video, key] =
+      first === 'video'
+        ? [second, u.searchParams.get('h')]
+        : [first, second || u.searchParams.get('h')];
+    if (!/^\d+/.test(video)) return null;
+    // An unlisted video opens only with its key (vimeo.com/<id>/<key>).
+    const h = /^[0-9a-f]+$/i.test(key ?? '') ? `?h=${key}` : '';
+    return `https://player.vimeo.com/video/${parseInt(video, 10)}${h}`;
+  }
+  if (host === 'streamable.com') {
+    const video = (/^[eos]$/.test(first) && second ? second : first).match(/^[a-z0-9]+/i)?.[0];
+    return video && !STREAMABLE_PAGES.test(video) ? `https://streamable.com/e/${video}` : null;
+  }
   return null;
 }
 

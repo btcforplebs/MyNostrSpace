@@ -102,7 +102,7 @@ export const ProfileVideos = ({
           if (embed) {
             return (
               <iframe
-                src={`${embed}?autoplay=1`}
+                src={`${embed}${embed.includes('?') ? '&' : '?'}autoplay=1`}
                 title={video.title}
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; fullscreen; gyroscope; picture-in-picture"
                 allowFullScreen

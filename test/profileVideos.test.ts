@@ -18,10 +18,20 @@ test('Vimeo, Streamable and YouTube links are videos, and open the right player'
     ['https://m.youtube.com/watch?app=x&v=a_B-1&t=3', 'https://www.youtube.com/embed/a_B-1'],
     ['https://youtu.be/a_B-1?si=x', 'https://www.youtube.com/embed/a_B-1'],
     ['https://youtube.com/shorts/a_B-1', 'https://www.youtube.com/embed/a_B-1'],
+    ['https://www.youtube.com/live/a_B-1?feature=share', 'https://www.youtube.com/embed/a_B-1'],
+    ['https://vimeo.com/12/ab34ef', 'https://player.vimeo.com/video/12?h=ab34ef'],
   ]) {
     assert.equal(videoEmbed(link), player);
     assert.deepEqual(urls(`look ${link}\nnice`), [link]);
   }
+});
+
+test('a video link in a note is a player on a thread too, by the same rule', () => {
+  const renderer = readFileSync(
+    join(import.meta.dirname, '../src/components/Shared/RichTextRenderer.tsx'),
+    'utf8'
+  );
+  assert.match(renderer, /videoEmbed\(url\)/);
 });
 
 test('video files still count, with or without a query', () => {
@@ -34,7 +44,10 @@ test('video files still count, with or without a query', () => {
 
 test('what no player can open keeps the tab hidden', () => {
   assert.deepEqual(
-    urls('https://youtube.com/@someone https://vimeo.com/about https://a.b/c.jpg vimeo.com/12'),
+    urls(
+      'https://youtube.com/@someone https://vimeo.com/about https://a.b/c.jpg vimeo.com/12 ' +
+        'https://streamable.com/login https://a.b/?u=https://vimeo.com/12 https://notvimeo.com/12'
+    ),
     []
   );
 });

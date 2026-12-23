@@ -4,6 +4,8 @@ import { useNostr } from '../../context/NostrContext';
 import { Navbar } from '../Shared/Navbar';
 import { useRef } from 'react';
 import { useNip07Proxy } from '../../hooks/useNip07Proxy';
+import { NESTS_ID } from '../../lib/content/nests';
+import { NestsButton } from './NestsButton';
 import '../Games/GamesPage.css';
 
 export const RoomAppPlayer = () => {
@@ -67,21 +69,27 @@ export const RoomAppPlayer = () => {
         </a>
       </div>
 
-      {/* Warning Banner */}
-      <div className="player-warning-banner">
-        ⚠️ To log in, you must use a remote signer or visit the page directly.
-      </div>
+      {app.id === NESTS_ID ? (
+        <NestsButton url={app.url} />
+      ) : (
+        <>
+          {/* Warning Banner */}
+          <div className="player-warning-banner">
+            ⚠️ To log in, you must use a remote signer or visit the page directly.
+          </div>
 
-      <div className="game-frame-wrapper">
-        <iframe
-          ref={iframeRef}
-          src={appUrl}
-          className="game-iframe"
-          title={app.title}
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; microphone"
-          allowFullScreen
-        ></iframe>
-      </div>
+          <div className="game-frame-wrapper">
+            <iframe
+              ref={iframeRef}
+              src={appUrl}
+              className="game-iframe"
+              title={app.title}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; microphone"
+              allowFullScreen
+            ></iframe>
+          </div>
+        </>
+      )}
     </div>
   );
 };

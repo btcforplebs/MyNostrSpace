@@ -34,9 +34,10 @@ const hostOf = (url: string) => {
 export const DEAD_RELAY_HOSTS = new Set(config.deadHosts.map((h) => h.toLowerCase()));
 export const isDeadRelay = (url: string) => DEAD_RELAY_HOSTS.has(hostOf(url));
 
-/** Hosts the app keeps out of its own pool (blockedHostParts). */
+/** Hosts the app keeps out of its own pool (blockedHostParts). The host is looked at as a browser reads it too: other
+ *  spellings of a dot or a letter open the same relay. */
 export const isBlockedRelay = (url: string) =>
-  config.blockedHostParts.some((b) => url.toLowerCase().includes(b));
+  config.blockedHostParts.some((b) => url.toLowerCase().includes(b) || hostOf(url).includes(b));
 
 /** Drops blocked, dead and (on an https page) plain ws:// relays from a list the app will connect to. */
 export const filterRelays = (relays: string[]): string[] => {

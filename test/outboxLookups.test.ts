@@ -7,6 +7,7 @@ import {
   relaysOf,
   OUTBOX_LOOKUP_KINDS,
 } from '../src/lib/requests/outboxLookups.ts';
+import { isBlockedRelay } from '../src/utils/relay.ts';
 import { attachOutboxLite } from '../src/lib/requests/outboxLite.ts';
 
 const A = 'a'.repeat(64);
@@ -142,4 +143,18 @@ test("a blocked host on someone else's relay list is left out; the user's own li
   data.delete(A);
   await trackUsers([A]);
   assert.deepEqual(lists(A), whole);
+});
+
+test('a blocked host is known by any spelling that opens the same relay', () => {
+  for (const url of [
+    'wss://relay.ditto.pub',
+    'wss://relay.ditto\u3002pub',
+    'wss://RELAY.DITTO.PUB/x',
+    'wss://relay.%64itto.pub',
+    'ws://127.1',
+    'wss://\uff52elay.ditto.pub',
+  ])
+    assert.equal(isBlockedRelay(url), true, url);
+  for (const url of ['wss://relay.example', 'wss://ditto.example', 'not a url'])
+    assert.equal(isBlockedRelay(url), false, url);
 });

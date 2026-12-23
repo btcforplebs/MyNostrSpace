@@ -104,3 +104,10 @@ test('a post dated in the future never sits on top, but still beats an empty pag
     ['skew', 'old']
   );
 });
+
+test('Film keeps reading after quick relays without films have answered', () => {
+  const src = page('Film/FilmPage.tsx');
+  assert.match(src, /closeOnEose: false/);
+  assert.doesNotMatch(src, /closeOnEose: true/);
+  assert.match(src, /if \(sub\) sub\.stop\(\)/); // and stops when the page is left
+});

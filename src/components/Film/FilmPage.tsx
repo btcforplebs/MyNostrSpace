@@ -97,10 +97,10 @@ export const FilmPage = () => {
       limit: 2000, // Significantly increased limit
     };
 
-    // A movie catalog doesn't need a live stream, and CACHE_FIRST avoids
-    // re-pulling the whole history from the network on every visit.
+    // Open until the page is left: closing on EOSE ended the read once the relays without films had answered, before
+    // slower ones sent theirs. CACHE_FIRST shows the last visit's films at once.
     const sub = ndk.subscribe(filter, {
-      closeOnEose: true,
+      closeOnEose: false,
       cacheUsage: NDKSubscriptionCacheUsage.CACHE_FIRST,
     });
 

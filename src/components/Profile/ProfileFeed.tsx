@@ -13,9 +13,12 @@ const feedSnap = (pubkey: string) => snapKey(`profile-feed:${pubkey}`);
 export const ProfileFeed = ({
   ndk,
   pubkey: hexPubkey,
+  onSeen,
 }: {
   ndk: NDK | undefined;
   pubkey: string;
+  /** The date of a post or reply this person wrote, as each arrives. */
+  onSeen?: (at: number) => void;
 }) => {
   // Last visit's notes on the first frame (lib/requests/screenSnapshot.ts); the relays add to them.
   const [feed, setFeed] = useState<NDKEvent[]>(() =>
@@ -52,7 +55,9 @@ export const ProfileFeed = ({
       setFeed([...byId.values()].sort(newestFirst));
     };
 
+    for (const e of held) onSeen?.(e.created_at ?? 0);
     sub.on('event', (ev: NDKEvent) => {
+      onSeen?.(ev.created_at ?? 0);
       // Exclude replies logic
       const isReply = ev.tags.some((t) => t[0] === 'e' && t.length >= 2);
       if (!isReply && !byId.has(ev.id)) {
@@ -72,7 +77,7 @@ export const ProfileFeed = ({
       if (raf !== null) cancelAnimationFrame(raf);
       sub.stop();
     };
-  }, [ndk, hexPubkey]);
+  }, [ndk, hexPubkey, onSeen]);
 
   useEffect(() => {
     if (hexPubkey && feed.length > 0) saveSnapshot(feedSnap(hexPubkey), feed.slice(0, 20));

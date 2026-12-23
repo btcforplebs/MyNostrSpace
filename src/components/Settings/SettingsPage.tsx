@@ -26,6 +26,8 @@ export const SettingsPage = () => {
   const [serversProblem, setServersProblem] = useState('');
   const [serversTry, setServersTry] = useState(0);
   const pubkey = user?.pubkey;
+  /** Not loaded yet, or a save is running: an edit made meanwhile would look saved but not be in it. */
+  const serversLocked = loadedServers === undefined || isSavingBlossom;
 
   useEffect(() => {
     if (!ndk || !pubkey) return;
@@ -207,11 +209,11 @@ export const SettingsPage = () => {
                 placeholder="https://blossom.example.com"
                 value={newBlossomServer}
                 onChange={(e) => setNewBlossomServer(e.target.value)}
-                disabled={loadedServers === undefined}
+                disabled={serversLocked}
                 onKeyDown={(e) => e.key === 'Enter' && handleAddBlossom()}
                 style={{ color: 'black', background: 'white' }}
               />
-              <button onClick={handleAddBlossom} disabled={loadedServers === undefined}>
+              <button onClick={handleAddBlossom} disabled={serversLocked}>
                 Add Server
               </button>
             </div>
@@ -232,7 +234,7 @@ export const SettingsPage = () => {
                     </span>
                     <button
                       className="remove-btn"
-                      disabled={loadedServers === undefined}
+                      disabled={serversLocked}
                       onClick={() => handleRemoveBlossom(url)}
                     >
                       Remove
@@ -253,7 +255,7 @@ export const SettingsPage = () => {
               <button
                 className="save-btn"
                 onClick={saveBlossomServers}
-                disabled={isSavingBlossom || loadedServers === undefined}
+                disabled={serversLocked}
                 style={{
                   background: '#6699cc',
                   color: 'white',

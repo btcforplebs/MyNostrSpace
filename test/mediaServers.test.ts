@@ -119,5 +119,7 @@ test('Settings never fills or saves its list from the upload list (which adds th
   );
   assert.ok(DEFAULT_BLOSSOM_SERVERS.length > 0);
   assert.doesNotMatch(page, /getBlossomServers|DEFAULT_BLOSSOM_SERVERS/);
-  assert.match(page, /disabled=\{isSavingBlossom \|\| loadedServers === undefined\}/);
+  // Save, Add (button and box) and Remove are off until the list loaded, and while a save runs.
+  assert.match(page, /serversLocked = loadedServers === undefined \|\| isSavingBlossom;/);
+  assert.equal(page.match(/disabled=\{serversLocked\}/g)?.length, 4);
 });

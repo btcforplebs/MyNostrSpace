@@ -34,10 +34,25 @@ export function markdownBlock(line: string): Block {
 
 export type Inline =
   | { type: 'text' | 'bold' | 'italic'; text: string }
-  | { type: 'link'; text: string; href: string };
+  | { type: 'link'; text: string; href: string; italic?: boolean };
 
 const INLINE =
   /\*\*(?=\S)([^*\n]{1,500})\*\*|(?<![\w])__(?=\S)([^_\n]{1,500})__(?![\w])|(?<!!)\[([^[\]\n]{1,300})\]\((https?:\/\/[^\s()<>]{1,2000})\)|(?<![\w*])\*(?=[^\s*])([^*\n]{1,500})(?<!\s)\*(?![\w*])/gi;
+
+const LINK = /(?<!!)\[([^[\]\n]{1,300})\]\((https?:\/\/[^\s()<>]{1,2000})\)/gi;
+
+/** What is between two stars: italic words, and links that stay links. */
+function italicParts(text: string): Inline[] {
+  const parts: Inline[] = [];
+  let from = 0;
+  for (const m of text.matchAll(LINK)) {
+    if (m.index > from) parts.push({ type: 'italic', text: text.slice(from, m.index) });
+    parts.push({ type: 'link', text: m[1], href: m[2], italic: true });
+    from = m.index + m[0].length;
+  }
+  if (from < text.length) parts.push({ type: 'italic', text: text.slice(from) });
+  return parts;
+}
 
 /** Bold, italic and links in a line's text, in order. */
 export function inlineParts(text: string): Inline[] {
@@ -46,7 +61,7 @@ export function inlineParts(text: string): Inline[] {
   for (const m of text.matchAll(INLINE)) {
     if (m.index > from) parts.push({ type: 'text', text: text.slice(from, m.index) });
     if (m[4]) parts.push({ type: 'link', text: m[3], href: m[4] });
-    else if (m[5]) parts.push({ type: 'italic', text: m[5] });
+    else if (m[5]) parts.push(...italicParts(m[5]));
     else parts.push({ type: 'bold', text: m[1] ?? m[2] });
     from = m.index + m[0].length;
   }

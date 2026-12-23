@@ -56,6 +56,19 @@ test('*italic* loses its stars; stars that mark nothing stay', () => {
     assert.deepEqual(inlineParts(line), [text(line)], line);
 });
 
+test('a link between stars stays a link', () => {
+  const link = { type: 'link', text: 'this', href: 'https://ok.example/x', italic: true };
+  assert.deepEqual(inlineParts('*see [this](https://ok.example/x)* now'), [
+    { type: 'italic', text: 'see ' },
+    link,
+    text(' now'),
+  ]);
+  assert.deepEqual(inlineParts('*[this](https://ok.example/x)*'), [link]);
+  assert.deepEqual(inlineParts('*[x](javascript:alert(1))*'), [
+    { type: 'italic', text: '[x](javascript:alert(1))' },
+  ]);
+});
+
 test('a heading keeps inner spaces and # signs, and drops only a closing run', () => {
   const heading = (line: string) => (markdownBlock(line) as { text: string }).text;
   assert.equal(heading('# a    b  '), 'a    b');

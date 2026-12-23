@@ -425,7 +425,7 @@ export const RichTextRenderer: React.FC<RichTextRendererProps> = React.memo(
             if (hasHiddenWord(`${part.text} ${part.href}`)) return null;
             return (
               <a key={i} href={part.href} target="_blank" rel="noopener noreferrer">
-                {part.text}
+                {part.italic ? <em>{part.text}</em> : part.text}
               </a>
             );
           });

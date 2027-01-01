@@ -561,7 +561,7 @@ export const LiveStreamPage = () => {
         <footer className="myspace-footer">
           <a href="#">About</a> | <a href="#">FAQ</a> | <a href="#">Terms</a> |{' '}
           <a href="#">Privacy</a>
-          <br />© 2003-2026 mynostrspace.com
+          <br />© 2003-2027 mynostrspace.com
         </footer>
       </div>
     </div>

@@ -637,7 +637,7 @@ export const LandingPage = () => {
           <a href="#">Contact MyNostrSpace</a> | <a href="#">Report Inappropriate Content</a> |{' '}
           <a href="#">Promote!</a> | <a href="#">Advertise</a>
         </div>
-        <div>© 2003-2026 mynostrspace.com. All Rights Reserved.</div>
+        <div>© 2003-2027 mynostrspace.com. All Rights Reserved.</div>
       </footer>
     </div>
   );

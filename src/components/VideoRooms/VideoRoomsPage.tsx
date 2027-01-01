@@ -467,7 +467,7 @@ export const VideoRoomsPage = () => {
           )}
         </div>
 
-        <footer className="myspace-footer">© 2003-2026 mynostrspace.com</footer>
+        <footer className="myspace-footer">© 2003-2027 mynostrspace.com</footer>
       </div>
 
       {showCreateModal && (

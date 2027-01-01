@@ -148,7 +148,7 @@ export const BlogPage: React.FC = () => {
         </div>
 
         <footer className="blog-footer">
-          <div>© 2003-2026 mynostrspace.com. All Rights Reserved.</div>
+          <div>© 2003-2027 mynostrspace.com. All Rights Reserved.</div>
         </footer>
       </div>
     </div>
